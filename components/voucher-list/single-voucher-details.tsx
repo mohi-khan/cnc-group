@@ -75,9 +75,42 @@ import { ContraVoucherPopup } from '../cash/contra-voucher/contra-voucher-popup'
 import CashVoucher from '../cash/cash-voucher/cash-voucher' // ← import CashVoucher
 
 const printStyles = `
+  .print-only,
+  .print-only-grid,
+  .print-only-inline {
+    display: none;
+  }
   @media print {
+    .print-only {
+      display: block !important;
+    }
+    .print-only-grid {
+      display: grid !important;
+    }
+    .print-only-inline {
+      display: inline !important;
+    }
     .no-print {
       display: none !important;
+    }
+    /* ── Compact spacing for print ── */
+    .print-mb-tight {
+      margin-bottom: 0.5rem !important;
+    }
+    .print-mt-tight {
+      margin-top: 0.4rem !important;
+    }
+    .print-mt-sig {
+      margin-top: 6rem !important;
+    }
+    .print-space-tight > * + * {
+      margin-top: 0.2rem !important;
+    }
+    .print-table th,
+    .print-table td {
+      height: auto !important;
+      padding-top: 0.2rem !important;
+      padding-bottom: 0.2rem !important;
     }
       .tex-size-12 {
       font-size: 12pt !important;
@@ -849,39 +882,56 @@ export default function SingleVoucherDetails() {
     )
   }
 
+  // ── Print-only values ────────────────────────────────────────────────────────
+  // NOTE: `createdByFullName` / `payToEmployeeId` are guessed field names.
+  // The backend should return them; rename here if your API uses other names.
+  const createdByFullName: string =
+    (data[0] as any).createdByFullName || data[0].createdby
+
+  // Employee ID of the receiver: from API if present, else look up by name
+  const receiverEmployee = formState.employees.find(
+    (e: any) =>
+      e.employeeName?.toLowerCase().trim() ===
+      data[0].payTo?.toLowerCase().trim()
+  ) as any
+  const receiverEmployeeId: string | number | undefined =
+    (data[0] as any).payToEmployeeId ??
+    receiverEmployee?.employeeId ??
+    receiverEmployee?.id
+
   return (
     <>
       <style dangerouslySetInnerHTML={{ __html: printStyles }} />
       <Card ref={contentRef} className="w-full max-w-5xl mx-auto mt-24">
-        {/* Printed On — visible only when printing */}
-        <div className="grid-cols-[120px,1fr] gap-8 print:block hidden">
-          <span className="font-medium whitespace-nowrap">Printed On:</span>
-          <span>
-            {new Date().toLocaleString('en-GB', {
-              day: '2-digit',
-              month: '2-digit',
-              year: 'numeric',
-              hour: '2-digit',
-              minute: '2-digit',
-              hour12: true,
-            })}
-          </span>
-        </div>
-
         <CardContent className="p-6 print:w-full print:max-w-none">
-          <h1 className="text-center text-3xl font-bold">
+          {/* Screen: original company heading */}
+          <h1 className="text-center text-3xl font-bold no-print">
             {data[0].companyname}
           </h1>
+
+          {/* Print only: company name (center) + voucher type heading (right) */}
+          <div className="print-only-grid grid-cols-[1fr_auto_1fr] items-center">
+            <div />
+            <h1 className="text-center text-3xl font-bold whitespace-nowrap">
+              {data[0].companyname}
+            </h1>
+            <h2 className="text-right text-xl font-bold">
+              ({data[0]?.journaltype}){' '}
+              {data[0]?.state === 0 && (
+                <span className="text-lg">(Draft)</span>
+              )}
+            </h2>
+          </div>
           <p className="text-center my-1 text-xl font-semibold">
             {data[0].location}
           </p>
-          <p className="text-center mb-10 text-xs font-semibold">
+          <p className="text-center mb-10 print-mb-tight text-xs font-semibold">
             {data[0].address}
           </p>
 
-          <div className="grid grid-cols-2 gap-6 mb-8">
+          <div className="grid grid-cols-2 gap-6 mb-8 print-mb-tight">
             {/* Left: voucher meta */}
-            <div className="space-y-4">
+            <div className="space-y-4 print-space-tight">
               <div className="grid grid-cols-[120px,1fr] gap-8">
                 <span className="font-medium">Voucher No:</span>
                 <span>{data[0].voucherno}</span>
@@ -894,13 +944,16 @@ export default function SingleVoucherDetails() {
               </div>
               <div className="grid grid-cols-[120px,1fr] gap-8">
                 <span className="font-medium whitespace-nowrap capitalize">
-                  Created By: {data[0].createdby}
+                  Created By:{' '}
+                  <span className="no-print">{data[0].createdby}</span>
+                  <span className="print-only-inline">{createdByFullName}</span>
                 </span>
                 <span></span>
               </div>
               <div className="grid grid-cols-[120px,1fr] gap-8">
                 <span className="font-medium whitespace-nowrap capitalize">
                   Receiver Name : {data[0].payTo}
+                  {receiverEmployeeId ? ` (${receiverEmployeeId})` : ''}
                 </span>
                 <span></span>
               </div>
@@ -1120,7 +1173,8 @@ export default function SingleVoucherDetails() {
 
           {/* ── Journal Items Table ───────────────────────────────────────────────── */}
           <Card className="mb-6">
-            <CardHeader>
+            {/* Hidden when printing: voucher type is shown beside company name */}
+            <CardHeader className="no-print">
               <CardTitle>
                 {data[0]?.journaltype}{' '}
                 {data[0]?.state === 0 && (
@@ -1129,7 +1183,7 @@ export default function SingleVoucherDetails() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <Table className="shadow-md border">
+              <Table className="shadow-md border print-table">
                 <TableHeader className="bg-slate-200 shadow-md">
                   <TableRow>
                     <TableHead className="tex-size-12">Accounts</TableHead>
@@ -1244,18 +1298,18 @@ export default function SingleVoucherDetails() {
                 </TableBody>
               </Table>
 
-              <div className="mt-6 grid grid-cols-[170px,1fr] gap-2">
+              <div className="mt-6 print-mt-tight grid grid-cols-[170px,1fr] gap-2">
                 <span className="font-medium">Reference:</span>
                 <span>{data?.[0]?.MasterNotes || 'Not available'}</span>
               </div>
-              <div className="mt-4 grid grid-cols-[170px,1fr] gap-2">
+              <div className="mt-4 print-mt-tight grid grid-cols-[170px,1fr] gap-2">
                 <span className="font-medium">Amount:</span>
                 <span>
                   {formatIndianNumber(data[data.length - 1].totalamount)}{' '}
                   {data[data.length - 1].currency}
                 </span>
               </div>
-              <div className="mt-4 grid grid-cols-[170px,1fr] gap-2">
+              <div className="mt-4 print-mt-tight grid grid-cols-[170px,1fr] gap-2">
                 <span className="font-medium">Amount in word:</span>
                 <span className="capitalize">
                   {new ToWords().convert(
@@ -1265,7 +1319,7 @@ export default function SingleVoucherDetails() {
                 </span>
               </div>
 
-              <div className="flex justify-between mt-20">
+              <div className="flex justify-between mt-20 print-mt-sig">
                 <h1 className="border-t-2 border-black pt-2">
                   Signature of Recipient
                 </h1>
@@ -1274,6 +1328,23 @@ export default function SingleVoucherDetails() {
                 <h1 className="border-t-2 border-black pt-2">
                   Approved by CM/MD
                 </h1>
+              </div>
+
+              {/* Printed On — below "Approved by", visible only when printing */}
+              <div className="print-only text-right text-xs mt-6">
+                <span className="font-medium whitespace-nowrap">
+                  Printed On:{' '}
+                </span>
+                <span>
+                  {new Date().toLocaleString('en-GB', {
+                    day: '2-digit',
+                    month: '2-digit',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: true,
+                  })}
+                </span>
               </div>
             </CardContent>
           </Card>

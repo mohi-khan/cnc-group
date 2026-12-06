@@ -1,7 +1,7 @@
 'use client'
 
 import type React from 'react'
-import { useState, useMemo } from 'react'
+import { Fragment, useState, useMemo } from 'react'
 import {
   Table,
   TableBody,
@@ -25,6 +25,20 @@ interface CashReportProps {
   location?: number
   isGeneratingPdf?: boolean
   loanData?: IouRecordGetType[]
+}
+
+// Same voucher er transaction gulo ek group e ana (order thik thake)
+const groupByVoucher = <T extends { voucherId: number }>(items: T[]): T[][] => {
+  const map = new Map<number, T[]>()
+  items.forEach((item) => {
+    const existing = map.get(item.voucherId)
+    if (existing) {
+      existing.push(item)
+    } else {
+      map.set(item.voucherId, [item])
+    }
+  })
+  return Array.from(map.values())
 }
 
 const CashReportList: React.FC<CashReportProps> = ({
@@ -103,6 +117,13 @@ const CashReportList: React.FC<CashReportProps> = ({
 
               const restAmount = totalAmount - noteTotal
 
+              const receiptGroups = groupByVoucher(
+                (report.transactionData ?? []).filter((t) => t.debit > 0)
+              )
+              const paymentGroups = groupByVoucher(
+                (report.transactionData ?? []).filter((t) => t.credit > 0)
+              )
+
               return (
                 <div key={index} className="space-y-4">
                   <div className="text-xl font-bold">
@@ -126,6 +147,7 @@ const CashReportList: React.FC<CashReportProps> = ({
                             <TableHead className="p-2">
                               Voucher Number
                             </TableHead>
+                            <TableHead className="p-2">Account Name</TableHead>
                             <TableHead className="p-2">Particular</TableHead>
                             <TableHead className="p-2 text-right">
                               Amount
@@ -133,33 +155,69 @@ const CashReportList: React.FC<CashReportProps> = ({
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {report.transactionData
-                            ?.filter((t) => t.debit > 0)
-                            .map((transaction, i) => (
-                              <TableRow key={i}>
-                                <TableCell className="p-2">
-                                  {isGeneratingPdf ? (
-                                    transaction.voucherNo
-                                  ) : (
-                                    <Link
-                                      href={linkGenerator(
-                                        transaction.voucherId
+                          {receiptGroups.map((group) => {
+                            const hasSubtotal = group.length > 1
+                            const voucherTotal = group.reduce(
+                              (sum, t) => sum + Number(t.oppositeAmount || 0),
+                              0
+                            )
+                            return (
+                              <Fragment key={group[0].voucherId}>
+                                {group.map((transaction, i) => (
+                                  <TableRow
+                                    key={`${transaction.voucherId}-${i}`}
+                                  >
+                                    {i === 0 && (
+                                      <TableCell
+                                        className="p-2 align-top"
+                                        rowSpan={
+                                          group.length + (hasSubtotal ? 1 : 0)
+                                        }
+                                      >
+                                        {isGeneratingPdf ? (
+                                          transaction.voucherNo
+                                        ) : (
+                                          <Link
+                                            href={linkGenerator(
+                                              transaction.voucherId
+                                            )}
+                                          >
+                                            {transaction.voucherNo}
+                                          </Link>
+                                        )}
+                                      </TableCell>
+                                    )}
+                                    <TableCell className="p-2">
+                                      {transaction.oppositeAccountName}
+                                    </TableCell>
+                                    <TableCell className="p-2">
+                                      {transaction.oppositeNarration}
+                                    </TableCell>
+                                    <TableCell className="p-2 text-right">
+                                      {formatIndianNumber(
+                                        Number(transaction?.oppositeAmount || 0)
                                       )}
+                                    </TableCell>
+                                  </TableRow>
+                                ))}
+
+                                {/* Voucher Total Row (multi-row voucher only) */}
+                                {hasSubtotal && (
+                                  <TableRow className="font-bold bg-gray-50">
+                                    <TableCell
+                                      colSpan={2}
+                                      className="p-2 text-right"
                                     >
-                                      {transaction.voucherNo}
-                                    </Link>
-                                  )}
-                                </TableCell>
-                                <TableCell className="p-2">
-                                  {transaction.oppositeNarration}
-                                </TableCell>
-                                <TableCell className="p-2 text-right">
-                                  {formatIndianNumber(
-                                    Number(transaction?.oppositeAmount || 0)
-                                  )}
-                                </TableCell>
-                              </TableRow>
-                            ))}
+                                      Voucher Total
+                                    </TableCell>
+                                    <TableCell className="p-2 text-right">
+                                      {formatIndianNumber(voucherTotal)}
+                                    </TableCell>
+                                  </TableRow>
+                                )}
+                              </Fragment>
+                            )
+                          })}
                         </TableBody>
                       </Table>
                     </div>
@@ -175,6 +233,7 @@ const CashReportList: React.FC<CashReportProps> = ({
                             <TableHead className="p-2">
                               Voucher Number
                             </TableHead>
+                            <TableHead className="p-2">Account Name</TableHead>
                             <TableHead className="p-2">Particular</TableHead>
                             <TableHead className="p-2 text-right">
                               Amount
@@ -182,33 +241,69 @@ const CashReportList: React.FC<CashReportProps> = ({
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {report.transactionData
-                            ?.filter((t) => t.credit > 0)
-                            .map((transaction, i) => (
-                              <TableRow key={i}>
-                                <TableCell className="p-2">
-                                  {isGeneratingPdf ? (
-                                    transaction.voucherNo
-                                  ) : (
-                                    <Link
-                                      href={linkGenerator(
-                                        transaction.voucherId
+                          {paymentGroups.map((group) => {
+                            const hasSubtotal = group.length > 1
+                            const voucherTotal = group.reduce(
+                              (sum, t) => sum + Number(t.oppositeAmount || 0),
+                              0
+                            )
+                            return (
+                              <Fragment key={group[0].voucherId}>
+                                {group.map((transaction, i) => (
+                                  <TableRow
+                                    key={`${transaction.voucherId}-${i}`}
+                                  >
+                                    {i === 0 && (
+                                      <TableCell
+                                        className="p-2 align-top"
+                                        rowSpan={
+                                          group.length + (hasSubtotal ? 1 : 0)
+                                        }
+                                      >
+                                        {isGeneratingPdf ? (
+                                          transaction.voucherNo
+                                        ) : (
+                                          <Link
+                                            href={linkGenerator(
+                                              transaction.voucherId
+                                            )}
+                                          >
+                                            {transaction.voucherNo}
+                                          </Link>
+                                        )}
+                                      </TableCell>
+                                    )}
+                                    <TableCell className="p-2">
+                                      {transaction.oppositeAccountName}
+                                    </TableCell>
+                                    <TableCell className="p-2">
+                                      {transaction.oppositeNarration}
+                                    </TableCell>
+                                    <TableCell className="p-2 text-right">
+                                      {formatIndianNumber(
+                                        Number(transaction.oppositeAmount)
                                       )}
+                                    </TableCell>
+                                  </TableRow>
+                                ))}
+
+                                {/* Voucher Total Row (multi-row voucher only) */}
+                                {hasSubtotal && (
+                                  <TableRow className="font-bold bg-gray-50">
+                                    <TableCell
+                                      colSpan={2}
+                                      className="p-2 text-right"
                                     >
-                                      {transaction.voucherNo}
-                                    </Link>
-                                  )}
-                                </TableCell>
-                                <TableCell className="p-2">
-                                  {transaction.oppositeNarration}
-                                </TableCell>
-                                <TableCell className="p-2 text-right">
-                                  {formatIndianNumber(
-                                    Number(transaction.oppositeAmount)
-                                  )}
-                                </TableCell>
-                              </TableRow>
-                            ))}
+                                      Voucher Total
+                                    </TableCell>
+                                    <TableCell className="p-2 text-right">
+                                      {formatIndianNumber(voucherTotal)}
+                                    </TableCell>
+                                  </TableRow>
+                                )}
+                              </Fragment>
+                            )
+                          })}
 
                           {/* Closing Balance Row */}
                           {report.closingBal?.map((bal, i) => (
@@ -217,7 +312,7 @@ const CashReportList: React.FC<CashReportProps> = ({
                               className="font-bold"
                             >
                               <TableCell
-                                colSpan={2}
+                                colSpan={3}
                                 className="p-2 text-center"
                               >
                                 Closing Balance
