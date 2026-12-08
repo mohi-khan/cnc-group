@@ -10,7 +10,6 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
 import {
   type CompanyFromLocalstorage,
   type CurrencyType,
@@ -319,21 +318,9 @@ export function ContraVoucherMasterSection({
           )}
         />
       </div>
-
-      {/* Notes Textarea */}
-      <FormField
-        control={form.control}
-        name="journalEntry.notes"
-        render={({ field }) => (
-          <FormItem>
-            <FormLabel>Notes</FormLabel>
-            <FormControl>
-              <Textarea placeholder="Write notes here" {...field} rows={3} />
-            </FormControl>
-            <FormMessage />
-          </FormItem>
-        )}
-      />
     </div>
   )
 }
+
+
+

@@ -638,6 +638,8 @@ export default function CashVoucher({
       }),
     }
 
+    
+
     let finalValues: JournalEntryWithDetails
 
     if (isEdit) {
