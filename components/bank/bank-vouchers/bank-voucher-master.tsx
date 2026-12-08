@@ -16,7 +16,6 @@ import { tokenAtom, useInitializeUser } from '@/utils/user'
 import { useAtom } from 'jotai'
 import { useCallback, useEffect, useState, useMemo } from 'react'
 import { HoverCard, HoverCardTrigger } from '@/components/ui/hover-card'
-import { Textarea } from '@/components/ui/textarea'
 
 interface BankVoucherMasterProps {
   form: {
@@ -474,13 +473,10 @@ export default function BankVoucherMaster({
                   }}
                   onWheel={(e) => (e.target as HTMLInputElement).blur()}
                   onKeyDown={(e) => {
-                                if (
-                                  e.key === 'ArrowUp' ||
-                                  e.key === 'ArrowDown'
-                                ) {
-                                  e.preventDefault()
-                                }
-                              }}
+                    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                      e.preventDefault()
+                    }
+                  }}
                   readOnly={isEdit}
                   className={`[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none${isEdit ? ' bg-gray-100 cursor-not-allowed' : ''}`}
                 />
@@ -566,19 +562,6 @@ export default function BankVoucherMaster({
           }}
         />
       </div>
-      <FormField
-        control={form.control}
-        name="journalEntry.notes"
-        render={({ field }) => (
-          <FormItem>
-            <FormLabel>Notes</FormLabel>
-            <FormControl>
-              <Textarea {...field} rows={3} />
-            </FormControl>
-            <FormMessage />
-          </FormItem>
-        )}
-      />
     </div>
   )
 }

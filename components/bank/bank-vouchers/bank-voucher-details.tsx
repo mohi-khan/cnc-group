@@ -6,8 +6,10 @@ import {
   FormField,
   FormItem,
   FormLabel,
+  FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import {
   Table,
   TableBody,
@@ -16,10 +18,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Trash } from 'lucide-react'
+import { Trash, X } from 'lucide-react'
 import { CustomCombobox } from '@/utils/custom-combobox'
 import type { FormStateType, ResPartner, Employee } from '@/utils/type'
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import {
   type ComboboxItem,
   CustomComboboxWithApi,
@@ -110,6 +112,8 @@ export default function BankVoucherDetails({
   useEffect(() => {
     if (!isEdit && fields.length > 0 && fields.length === 1) {
       const totalAmount = form.getValues('journalEntry.amountTotal') || 0
+      // উপরে Amount না থাকলে row তে লেখা amount মুছবে না
+      if (!totalAmount) return
       form.setValue(
         `journalDetails.0.${formState.formType === 'Credit' ? 'debit' : 'credit'}`,
         totalAmount
@@ -211,6 +215,79 @@ export default function BankVoucherDetails({
     }
   }, [form, validateRequiredFields])
 
+  // ─── Amount লিখলে নিচে auto নতুন row ─────────────────────────────────────────
+  // auto যোগ হওয়া row এর index (user ওই row তে amount না লেখা পর্যন্ত)
+  const autoRowRef = useRef<number | null>(null)
+
+  /** উপরের Amount থেকে প্রথম `count` টা row বাদ দিলে যা বাকি থাকে */
+  const getRemainingAmount = (count: number) => {
+    const totalAmount = Number(form.getValues('journalEntry.amountTotal')) || 0
+    const currentField = formState.formType === 'Credit' ? 'debit' : 'credit'
+    const usedAmount = (form.getValues('journalDetails') || [])
+      .slice(0, count)
+      .reduce(
+        (sum: number, detail: any) => sum + (Number(detail[currentField]) || 0),
+        0
+      )
+    return Math.max(Number((totalAmount - usedAmount).toFixed(2)), 0)
+  }
+
+  const handleRowAmount = (index: number, amount: number) => {
+    if (isEdit) return
+    // user নিজে এই row তে লিখলে এটা আর auto row না
+    if (autoRowRef.current === index) autoRowRef.current = null
+
+    const lastIndex = (form.getValues('journalDetails')?.length || 0) - 1
+
+    if (index === lastIndex && amount > 0) {
+      const remainingAmount = getRemainingAmount(lastIndex + 1)
+      autoRowRef.current = lastIndex + 1
+      append(
+        {
+          voucherId: 0,
+          accountId: 0,
+          costCenterId: null,
+          departmentId: null,
+          employeeId: null,
+          debit: formState.formType === 'Credit' ? remainingAmount : 0,
+          credit: formState.formType === 'Debit' ? remainingAmount : 0,
+          analyticTags: null,
+          taxId: null,
+          resPartnerId: null,
+          notes: '',
+          remarks: '',
+          createdBy: 0,
+          bankaccountid: formState.selectedBankAccount?.id || null,
+        },
+        { shouldFocus: false } // cursor amount field এই থাকবে
+      )
+    } else if (index === lastIndex - 1 && autoRowRef.current === lastIndex) {
+      // টাইপ চলতে থাকলে নিচের auto row এর বাকি amount ও update হবে
+      form.setValue(
+        `journalDetails.${lastIndex}.${formState.formType === 'Credit' ? 'debit' : 'credit'}`,
+        getRemainingAmount(lastIndex)
+      )
+    }
+  }
+
+  // ─── Row remove (balance ও সঠিক row তে সরবে) ─────────────────────────────────
+  const removeRow = (index: number) => {
+    autoRowRef.current = null
+    remove(index)
+    setAccountBalances((prev) => {
+      const updated: Record<number, number> = {}
+      Object.entries(prev).forEach(([key, balance]) => {
+        const i = Number(key)
+        if (i < index) updated[i] = balance
+        if (i > index) updated[i - 1] = balance
+      })
+      return updated
+    })
+    if (isEdit) {
+      setTimeout(() => calculateTotalAmount(), 0)
+    }
+  }
+
   const selectedCompanyId = form.watch('journalEntry.companyId')
   const isCompanySelected = !!selectedCompanyId
 
@@ -249,11 +326,11 @@ export default function BankVoucherDetails({
               selectedAccount?.isCostCenter === true
 
             // Derived flag for whether a closing balance exists for this row
-            const hasBalance = accountBalances[index] !== undefined
+            const hasBalance =
+              !!selectedAccountId && accountBalances[index] !== undefined
 
             return (
               <TableRow key={field.id}>
-
                 <TableCell>
                   <FormField
                     control={form.control}
@@ -319,7 +396,8 @@ export default function BankVoucherDetails({
                               placeholder={
                                 !isCompanySelected
                                   ? 'Select company first'
-                                  : formState.filteredChartOfAccounts.length === 0
+                                  : formState.filteredChartOfAccounts.length ===
+                                      0
                                     ? 'No accounts for this company'
                                     : 'Select an account'
                               }
@@ -626,9 +704,8 @@ export default function BankVoucherDetails({
                             value={field.value === 0 ? '' : field.value}
                             onChange={(e) => {
                               const value = e.target.value
-                              field.onChange(
-                                value === '' ? undefined : Number(value)
-                              )
+                              field.onChange(value === '' ? 0 : Number(value))
+                              handleRowAmount(index, Number(value) || 0)
                               if (isEdit) {
                                 setTimeout(() => calculateTotalAmount(), 0)
                               }
@@ -637,13 +714,13 @@ export default function BankVoucherDetails({
                               (e.target as HTMLInputElement).blur()
                             }
                             onKeyDown={(e) => {
-                                if (
-                                  e.key === 'ArrowUp' ||
-                                  e.key === 'ArrowDown'
-                                ) {
-                                  e.preventDefault()
-                                }
-                              }}
+                              if (
+                                e.key === 'ArrowUp' ||
+                                e.key === 'ArrowDown'
+                              ) {
+                                e.preventDefault()
+                              }
+                            }}
                             className="[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                           />
                         </FormControl>
@@ -652,64 +729,54 @@ export default function BankVoucherDetails({
                   />
                 </TableCell>
 
+                {/* create: ২য় row থেকে cross button, edit: আগের মতো */}
                 <TableCell>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      remove(index)
-                      if (isEdit) {
-                        setTimeout(() => calculateTotalAmount(), 0)
-                      }
-                    }}
-                  >
-                    <Trash className="h-4 w-4" />
-                  </Button>
+                  {isEdit ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => removeRow(index)}
+                    >
+                      <Trash className="h-4 w-4" />
+                    </Button>
+                  ) : (
+                    index > 0 && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="text-red-500"
+                        aria-label="Remove row"
+                        onClick={() => removeRow(index)}
+                      >
+                        <X className="h-4 w-4" />
+                      </Button>
+                    )
+                  )}
                 </TableCell>
               </TableRow>
             )
           })}
         </TableBody>
       </Table>
-      {!isEdit && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="mt-5 bg-transparent"
-          onClick={() => {
-            const totalAmount = form.getValues('journalEntry.amountTotal') || 0
-            const currentDetails = form.getValues('journalDetails') || []
-            const currentField =
-              formState.formType === 'Credit' ? 'debit' : 'credit'
-            const usedAmount = currentDetails.reduce(
-              (sum: number, detail: Record<string, number>) =>
-                sum + (detail[currentField] || 0),
-              0
-            )
-            const remainingAmount = totalAmount - usedAmount
-            append({
-              voucherId: 0,
-              accountId: 0,
-              costCenterId: null,
-              departmentId: null,
-              employeeId: null,
-              debit: formState.formType === 'Credit' ? remainingAmount : 0,
-              credit: formState.formType === 'Debit' ? remainingAmount : 0,
-              analyticTags: null,
-              taxId: null,
-              resPartnerId: null,
-              notes: '',
-              remarks: '',
-              createdBy: 0,
-              bankaccountid: formState.selectedBankAccount?.id || null,
-            })
-          }}
-        >
-          Add Another
-        </Button>
-      )}
+
+      {/* Master notes — Save button গুলোর উপরে */}
+      <div className="mt-5">
+        <FormField
+          control={form.control}
+          name="journalEntry.notes"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Notes</FormLabel>
+              <FormControl>
+                <Textarea {...field} value={field.value ?? ''} rows={3} />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      </div>
     </div>
   )
 }

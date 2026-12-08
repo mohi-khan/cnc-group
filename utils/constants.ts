@@ -123,6 +123,7 @@ export const MENU_ITEMS: MenuItem[] = [
           { name: "Bank Vouchers", source: "/bank/bank-vouchers" },
           { name: "FDR Record", source: "/bank/fdr-record" },
           { name: "FDR Value Update", source: "/bank/fdr-value-update" },
+          { name: "Cheque Requisition", source: "/bank/cheque-requisitions" },
         ],
       },
       {
