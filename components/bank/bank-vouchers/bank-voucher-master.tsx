@@ -16,7 +16,6 @@ import { tokenAtom, useInitializeUser } from '@/utils/user'
 import { useAtom } from 'jotai'
 import { useCallback, useEffect, useState, useMemo } from 'react'
 import { HoverCard, HoverCardTrigger } from '@/components/ui/hover-card'
-import { Textarea } from '@/components/ui/textarea'
 
 interface BankVoucherMasterProps {
   form: {
@@ -566,19 +565,9 @@ export default function BankVoucherMaster({
           }}
         />
       </div>
-      <FormField
-        control={form.control}
-        name="journalEntry.notes"
-        render={({ field }) => (
-          <FormItem>
-            <FormLabel>Notes</FormLabel>
-            <FormControl>
-              <Textarea {...field} rows={3} />
-            </FormControl>
-            <FormMessage />
-          </FormItem>
-        )}
-      />
     </div>
   )
 }
+
+
+
