@@ -490,19 +490,21 @@ export default function BankVoucherMaster({
           control={form.control}
           name="journalEntry.payTo"
           render={({ field }) => {
-            const payToText = form.watch('journalEntry.payToText')
-            const hasPayToText = payToText && payToText.trim()
-
-            // Find matching employee to get proper display value
+            // Match the exact name format used by the combobox items below.
             const selectedEmployee = employeeData.find(
-              (emp) => `${emp.employeeName} (${emp.employeeId})` === field.value
+              (emp) =>
+                `${emp.employeeName} (${emp.employeeId}) (${emp.employeeType})` ===
+                field.value
             )
+
+            // If field.value is set but doesn't match any employee, it's free text.
+            const isFreeText = !!field.value && !selectedEmployee
 
             return (
               <FormItem>
                 <FormLabel>Receiver Name</FormLabel>
                 <div className="flex gap-4">
-                  {/* Combobox Section */}
+                  {/* Employee combobox */}
                   <div className="flex-1">
                     <CustomCombobox
                       items={employeeData.map((employee) => ({
@@ -510,10 +512,10 @@ export default function BankVoucherMaster({
                         name: `${employee.employeeName} (${employee.employeeId}) (${employee.employeeType})`,
                       }))}
                       value={
-                        selectedEmployee && !hasPayToText
+                        selectedEmployee && !isFreeText
                           ? {
                               id: selectedEmployee.id.toString(),
-                              name: `${selectedEmployee.employeeName} (${selectedEmployee.employeeId})`,
+                              name: `${selectedEmployee.employeeName} (${selectedEmployee.employeeId}) (${selectedEmployee.employeeType})`,
                             }
                           : null
                       }
@@ -521,37 +523,29 @@ export default function BankVoucherMaster({
                         value: { id: string; name: string } | null
                       ) => {
                         if (value) {
+                          // Store the full display name in payTo (string).
                           field.onChange(value.name)
-                          form.setValue('journalEntry.payTo', value.name)
-                          form.setValue('journalEntry.payToText', '')
                         } else {
-                          // Handle clearing the combobox
-                          field.onChange(null)
-                          form.setValue('journalEntry.payTo', null)
-                          form.setValue('journalEntry.payToText', null)
+                          field.onChange('')
                         }
                       }}
                       placeholder="Select a receiver name"
-                      disabled={!!hasPayToText}
+                      disabled={isFreeText}
                     />
                   </div>
-                  {/* Manual Text Input Section */}
+
+                  {/* Free-text input */}
                   <div className="flex-1">
                     <FormControl>
                       <Input
                         placeholder="Enter receiver name"
-                        value={payToText || ''}
+                        value={isFreeText ? (field.value ?? '') : ''}
                         onChange={(e) => {
                           const value = e.target.value
-                          form.setValue('journalEntry.payToText', value)
-                          form.setValue('journalEntry.payTo', value)
-                          if (value) {
-                            field.onChange(value)
-                          } else {
-                            field.onChange(null)
-                          }
+                          field.onChange(value)
                         }}
-                        disabled={!!selectedEmployee && !hasPayToText}
+                        // Disable when an employee is chosen
+                        disabled={!!selectedEmployee && !isFreeText}
                       />
                     </FormControl>
                   </div>
@@ -565,6 +559,3 @@ export default function BankVoucherMaster({
     </div>
   )
 }
-
-
-
