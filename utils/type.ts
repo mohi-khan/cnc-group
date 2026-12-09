@@ -1,10 +1,6 @@
 import { isLastDayOfMonth } from 'date-fns'
 import { locationSchema } from '@/api/company-api'
 import { string, z } from 'zod'
-import exp from 'constants'
-import { de } from 'date-fns/locale'
-import { create } from 'domain'
-import { emit } from 'process'
 
 // export interface User {
 //   userId: number
@@ -745,8 +741,10 @@ export const chartOfAccountSchema = z.object({
   cashTag: z.string().nullable(),
   createdBy: z.number().int().positive(),
   notes: z.string().nullable(),
-  companyIds: z.array(z.number().int().positive()).nonempty('At least one company is required'),
-// companyIds: z.array(z.number().int().positive()).optional(),
+  companyIds: z
+    .array(z.number().int().positive())
+    .nonempty('At least one company is required'),
+  // companyIds: z.array(z.number().int().positive()).optional(),
 })
 export const extendedChartOfAccountSchema = chartOfAccountSchema.extend({
   accountId: z.number(),
@@ -779,17 +777,19 @@ export const AccountsHeadSchema = z.object({
   cashTag: z.string(),
   createdBy: z.number().int().positive(),
   notes: z.string(),
-  companyIds: z.array(z.number().int().positive()).nonempty('At least one company is required'),
+  companyIds: z
+    .array(z.number().int().positive())
+    .nonempty('At least one company is required'),
 })
 export type AccountsHead = z.infer<typeof AccountsHeadSchema>
 //Zod schema for Accounts ( Chart of Accounts with Parent Code)
 
 //Company Chart of Account type
 export type CompanyChartOfAccount = {
-  id: number;
-  companyId: number;
-  chartOfAccountId: number;
-};
+  id: number
+  companyId: number
+  chartOfAccountId: number
+}
 
 //Cash Voucher
 export interface FormData {
@@ -956,7 +956,7 @@ export const JournalResultSchema = z.object({
   voucherid: z.number(),
   voucherno: z.string(),
   date: z.string(),
-  createdTime:z.string(),
+  createdTime: z.string(),
   journaltype: z.string(),
   state: z.number(),
   companyname: z.string().nullable(),
@@ -1102,7 +1102,7 @@ export interface GetBankLedger {
   notes: string | null
   partner: string | null
   date: string
-  bankaccountnumber: string 
+  bankaccountnumber: string
 }
 
 //edit journal notes
@@ -1289,7 +1289,7 @@ export interface GeneralLedgerType {
   partner: string
   coscenter: string
   department: string
-  bankaccountnumber: string 
+  bankaccountnumber: string
 }
 
 export interface PartnerLedgerType {
@@ -1303,7 +1303,7 @@ export interface PartnerLedgerType {
   partner: string
   coscenter: string
   department: string
-  date: string 
+  date: string
   bankaccountnumber: string
 }
 
@@ -1318,7 +1318,7 @@ export interface EmployeeLedgerType {
   employee: string
   coscenter: string
   department: string
-  date: string 
+  date: string
   bankaccountnumber: string
 }
 
@@ -1423,7 +1423,7 @@ export const IouRecordGetSchema = z.object({
   dueDate: z.date(),
   locationId: z.number().int().positive(),
   companyId: z.number().int().positive(),
-  status: z.enum(["draft", "active", "inactive"]).default("draft"),
+  status: z.enum(['draft', 'active', 'inactive']).default('draft'),
   notes: z.string().optional(),
   createdBy: z.number().int().positive(),
 })
@@ -1439,7 +1439,7 @@ export const IouRecordCreateSchema = z.object({
   dueDate: z.coerce.date(),
   locationId: z.number().int().positive(),
   companyId: z.number().int().positive(),
-  status: z.enum(["draft", "active", "inactive"]).default("draft"),
+  status: z.enum(['draft', 'active', 'inactive']).default('draft'),
   notes: z.string().optional(),
   createdBy: z.number().int().positive(),
 })
@@ -1470,9 +1470,6 @@ export const EmployeeSchema = z.object({
   department: z.string(),
   status: z.enum(['active', 'inactive']),
   employeeType: z.enum(['employee', 'worker']),
-
-
- 
 })
 
 // employee master employeee TypeScript type
@@ -2375,24 +2372,56 @@ export interface CreateReconciliationOpeningType {
   openingBalance: number
 }
 
-
 export type BudgetReportType = {
-  id: number;
-  code: string;
-  name: string;
-  isgroup: boolean;
-  parentCode: string | null;
-  initialDebit: number;
-  initialCredit: number;
-  periodDebit: number;
-  periodCredit: number;
-  closingDebit: number;
-  closingCredit: number;
-};
+  id: number
+  code: string
+  name: string
+  isgroup: boolean
+  parentCode: string | null
+  initialDebit: number
+  initialCredit: number
+  periodDebit: number
+  periodCredit: number
+  closingDebit: number
+  closingCredit: number
+}
 
 //permissions type
 export interface Permission {
-  permissionId: number;
-  permissionName: string;
+  permissionId: number
+  permissionName: string
 }
 
+export const chequeRequisitionSchema = z.object({
+  chequerequisitionId: z.number().int().positive(),
+  accountHeadId: z.number().int().positive(),
+  companyId: z.number().int().positive(),
+  vendorId: z.number().int().positive(),
+  billingMonth: z.string().max(20),
+  billNumber: z.string().max(50),
+  billDate: z.coerce.date(),
+  amount: z.string(),
+  maturityDate: z.coerce.date().nullable(),
+  requisionFrom: z.number().int().positive(),
+  rechequeedBy: z.number().int().positive().nullable(),
+  isApproved: z.boolean(),
+  isRejected: z.boolean(),
+  isDraft: z.boolean(),
+  remarks: z.string().max(255).nullable(),
+  createdBy: z.number().int().positive(),
+  createdAt: z.coerce.date().nullable(),
+  updatedBy: z.number().int().positive().nullable(),
+  updatedAt: z.coerce.date().nullable(),
+})
+export type CreateChequeRequisitionType = z.infer<
+  typeof chequeRequisitionSchema
+>
+export type GetChequeRequisitionType = z.infer<
+  typeof chequeRequisitionSchema
+> & {
+  vendorName: string
+  accountHeadName: string
+  companyName: string
+  chequeRequisitionNo: string
+  chequeRequisitionDate: string
+}

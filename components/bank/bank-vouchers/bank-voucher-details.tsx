@@ -331,7 +331,6 @@ export default function BankVoucherDetails({
 
             return (
               <TableRow key={field.id}>
-
                 <TableCell>
                   <FormField
                     control={form.control}
@@ -397,7 +396,8 @@ export default function BankVoucherDetails({
                               placeholder={
                                 !isCompanySelected
                                   ? 'Select company first'
-                                  : formState.filteredChartOfAccounts.length === 0
+                                  : formState.filteredChartOfAccounts.length ===
+                                      0
                                     ? 'No accounts for this company'
                                     : 'Select an account'
                               }
@@ -716,13 +716,13 @@ export default function BankVoucherDetails({
                               (e.target as HTMLInputElement).blur()
                             }
                             onKeyDown={(e) => {
-                                if (
-                                  e.key === 'ArrowUp' ||
-                                  e.key === 'ArrowDown'
-                                ) {
-                                  e.preventDefault()
-                                }
-                              }}
+                              if (
+                                e.key === 'ArrowUp' ||
+                                e.key === 'ArrowDown'
+                              ) {
+                                e.preventDefault()
+                              }
+                            }}
                             className="[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                           />
                         </FormControl>
@@ -782,6 +782,3 @@ export default function BankVoucherDetails({
     </div>
   )
 }
-
-
-
