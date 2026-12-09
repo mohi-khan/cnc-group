@@ -130,6 +130,7 @@ const VoucherList: React.FC<VoucherListProps> = ({
   itemsPerPage = 10,
   onJournalPosted,
 }) => {
+  console.log("🚀 ~ VoucherList ~ vouchers:", vouchers)
   const pathname = usePathname()
   const router = useRouter()
   useInitializeUser()

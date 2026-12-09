@@ -47,6 +47,17 @@ import { DialogTitle } from '@radix-ui/react-dialog'
 import { getCompanyWiseChartOfAccounts } from '@/api/chart-of-accounts-api'
 import { getLocalDateString } from '@/utils/localtime'
 
+const DRAFT_KEY = 'bankVoucherDraft'
+
+// Tiny debounce helper
+function debounce<T extends (...args: any[]) => void>(fn: T, ms = 300) {
+  let timer: ReturnType<typeof setTimeout>
+  return (...args: Parameters<T>) => {
+    clearTimeout(timer)
+    timer = setTimeout(() => fn(...args), ms)
+  }
+}
+
 interface BankVoucherProps {
   initialData?: JournalEntryWithDetails
   onClose?: () => void
@@ -78,26 +89,14 @@ export default function BankVoucher({
   const [employees, setEmployees] = useState<any[]>([])
   const [showLastUsedBanner, setShowLastUsedBanner] = useState(false)
   const hasRestoredBankAccount = React.useRef(false)
+  const prefillDataRef = React.useRef<any>(null)
 
   const searchParams = useSearchParams()
 
   // Load last used values from localStorage
-  // const getLastUsedValues = useCallback(() => {
-  //   try {
-  //     const saved = localStorage.getItem('lastBankVoucherValues')
-  //     console.log('🔍 Checking localStorage for last used values:', saved)
-  //     const parsed = saved ? JSON.parse(saved) : null
-  //     console.log('📋 Parsed last used values:', parsed)
-  //     return parsed
-  //   } catch (error) {
-  //     console.error('❌ Error loading last used values:', error)
-  //     return null
-  //   }
-  // }, [])
   const getLastUsedValues = useCallback(() => {
     try {
-      if (typeof window === 'undefined') return null // ← Add this line
-
+      if (typeof window === 'undefined') return null
       const saved = localStorage.getItem('lastBankVoucherValues')
       const parsed = saved ? JSON.parse(saved) : null
       return parsed
@@ -162,6 +161,9 @@ export default function BankVoucher({
     status: 'Draft',
   })
 
+  // ───────────────────────────────────────────────────────────────────────────
+  // PREFILL FROM CHEQUE REQUISITION
+  // ───────────────────────────────────────────────────────────────────────────
   useEffect(() => {
     const prefillParam = searchParams.get('prefill')
     if (!prefillParam || initialData) return
@@ -169,16 +171,20 @@ export default function BankVoucher({
     try {
       const parsed = JSON.parse(prefillParam)
 
-      // 1. Open the Dialog
+      // Prefill wins over any stale draft
+      localStorage.removeItem(DRAFT_KEY)
+
+      // Stash for the re-apply effect below
+      prefillDataRef.current = parsed
+
       setIsDialogOpen(true)
 
-      // 2. Reset form with prefilled data
       form.reset({
         journalEntry: {
           date: parsed.date || getLocalDateString(),
           journalType: VoucherTypes.BankVoucher,
           companyId: parsed.companyId || 0,
-          locationId: 0, // You might want to pass this from the requisition if it exists
+          locationId: 0,
           currencyId: 1,
           exchangeRate: 1,
           amountTotal: parsed.amount || 0,
@@ -192,7 +198,7 @@ export default function BankVoucher({
             costCenterId: null,
             departmentId: null,
             employeeId: null,
-            debit: parsed.amount || 0, // Debit the expense account
+            debit: parsed.amount || 0,
             credit: 0,
             analyticTags: null,
             taxId: null,
@@ -204,14 +210,13 @@ export default function BankVoucher({
         ],
       })
 
-      // 3. Set form type to 'Debit' (Payment)
       setFormState((prev) => ({
         ...prev,
         formType: 'Debit',
-        selectedBankAccount: null, // User must select the bank account
+        selectedBankAccount: null,
       }))
 
-      // 4. Clean the URL so refreshing doesn't open the popup again
+      // Clean the URL
       const url = new URL(window.location.href)
       url.searchParams.delete('prefill')
       window.history.replaceState({}, '', url.toString())
@@ -225,7 +230,44 @@ export default function BankVoucher({
     }
   }, [searchParams, initialData, form])
 
-  // Save values to localStorage (defined after formState)
+  // Re-apply prefill accountId once the filtered accounts are ready.
+  // This fixes the "account head not selected" issue caused by the
+  // companyFilteredAccounts race condition.
+  useEffect(() => {
+    const parsed = prefillDataRef.current
+    if (!parsed) return
+    if (!formState.chartOfAccounts.length) return
+    if (!companyFilteredAccounts.length) return
+
+    const current = form.getValues('journalDetails.0.accountId')
+    // If already set and not zero, we're done
+    if (current && current !== 0) {
+      prefillDataRef.current = null
+      return
+    }
+
+    const exists = companyFilteredAccounts.some(
+      (a) => a.accountId === parsed.accountHeadId
+    )
+    if (!exists) return
+
+    form.setValue('journalDetails.0.accountId', parsed.accountHeadId, {
+      shouldValidate: true,
+      shouldDirty: true,
+      shouldTouch: true,
+    })
+    form.setValue('journalDetails.0.debit', parsed.amount || 0, {
+      shouldValidate: true,
+    })
+    form.setValue('journalDetails.0.resPartnerId', parsed.vendorId || null)
+    form.setValue('journalDetails.0.notes', parsed.notes || '')
+
+    prefillDataRef.current = null
+  }, [companyFilteredAccounts, formState.chartOfAccounts, form])
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // LAST USED VALUES
+  // ───────────────────────────────────────────────────────────────────────────
   const saveLastUsedValues = useCallback(
     (values: any) => {
       try {
@@ -236,9 +278,7 @@ export default function BankVoucher({
           formType: formState.formType,
           date: values.journalEntry.date,
         }
-        console.log('💾 Saving last used values:', toSave)
         localStorage.setItem('lastBankVoucherValues', JSON.stringify(toSave))
-        console.log('✅ Values saved successfully to localStorage')
       } catch (error) {
         console.error('❌ Failed to save last used values:', error)
       }
@@ -246,27 +286,88 @@ export default function BankVoucher({
     [formState.selectedBankAccount?.id, formState.formType]
   )
 
-  // Show banner if last used values were loaded
   useEffect(() => {
-    console.log(
-      '🎯 Banner check - initialData:',
-      !!initialData,
-      'hasValues:',
-      !!(lastUsedValues?.companyId || lastUsedValues?.bankAccountId)
-    )
     if (
       !initialData &&
       lastUsedValues &&
       (lastUsedValues.companyId || lastUsedValues.bankAccountId)
     ) {
-      console.log('✅ Showing banner!')
       setShowLastUsedBanner(true)
-    } else {
-      console.log('❌ Not showing banner')
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialData, lastUsedValues?.companyId, lastUsedValues?.bankAccountId])
 
+  // ───────────────────────────────────────────────────────────────────────────
+  // DRAFT PERSISTENCE
+  // ───────────────────────────────────────────────────────────────────────────
+  const persistDraft = useCallback(
+    debounce((values: JournalEntryWithDetails) => {
+      if (initialData) return
+      try {
+        const snapshot = {
+          values,
+          formType: formState.formType,
+          selectedBankAccount: formState.selectedBankAccount,
+          savedAt: Date.now(),
+        }
+        localStorage.setItem(DRAFT_KEY, JSON.stringify(snapshot))
+      } catch (e) {
+        console.error('Failed to persist bank voucher draft', e)
+      }
+    }, 400),
+    [initialData, formState.formType, formState.selectedBankAccount]
+  )
+
+  // Watch form and persist (only when there is actual content)
+  useEffect(() => {
+    if (initialData) return
+    const sub = form.watch((values) => {
+      const hasContent =
+        (values.journalEntry?.amountTotal ?? 0) > 0 ||
+        (values.journalEntry?.payTo ?? '') !== '' ||
+        (values.journalEntry?.notes ?? '') !== '' ||
+        (values.journalDetails ?? []).some(
+          (d) =>
+            (d?.debit ?? 0) > 0 ||
+            (d?.credit ?? 0) > 0 ||
+            (d?.accountId ?? 0) > 0 ||
+            (d?.notes ?? '') !== ''
+        )
+
+      if (!hasContent) {
+        localStorage.removeItem(DRAFT_KEY)
+        return
+      }
+      persistDraft(values as JournalEntryWithDetails)
+    })
+    return () => sub.unsubscribe()
+  }, [form, initialData, persistDraft])
+
+  const restoreDraft = useCallback(() => {
+    if (initialData) return false
+    try {
+      const raw = localStorage.getItem(DRAFT_KEY)
+      if (!raw) return false
+      const parsed = JSON.parse(raw)
+      if (!parsed?.values) return false
+
+      form.reset(parsed.values)
+      setFormState((prev) => ({
+        ...prev,
+        formType: parsed.formType ?? prev.formType,
+        selectedBankAccount: parsed.selectedBankAccount ?? null,
+      }))
+      // Prevent the "last used" banner restore from overriding the draft
+      hasRestoredBankAccount.current = true
+      return true
+    } catch (e) {
+      console.error('Failed to restore bank voucher draft', e)
+      return false
+    }
+  }, [form, initialData])
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // USER / AUTH
+  // ───────────────────────────────────────────────────────────────────────────
   useEffect(() => {
     const checkUserData = () => {
       const storedUserData = localStorage.getItem('currentUser')
@@ -287,6 +388,9 @@ export default function BankVoucher({
     checkUserData()
   }, [router, userData])
 
+  // ───────────────────────────────────────────────────────────────────────────
+  // DATA FETCHERS
+  // ───────────────────────────────────────────────────────────────────────────
   const fetchgetCompanyChartOfAccounts = useCallback(async () => {
     if (!token) return
     try {
@@ -309,7 +413,6 @@ export default function BankVoucher({
         return
       } else {
         setCompanyChartOfAccount(response.data)
-        console.log('Company Chart of Accounts:', response.data)
       }
     } catch (error) {
       console.error('Error getting company chart of accounts:', error)
@@ -338,7 +441,6 @@ export default function BankVoucher({
         return
       } else {
         setEmployees(response.data)
-        console.log('Fetched Employees:', response.data)
       }
     } catch (error) {
       console.error('Error getting employees:', error)
@@ -401,13 +503,6 @@ export default function BankVoucher({
 
   // Restore last used bank account after bank accounts are loaded
   useEffect(() => {
-    console.log('🏦 Bank restoration check:', {
-      hasInitialData: !!initialData,
-      bankAccountId: lastUsedValues?.bankAccountId,
-      bankAccountsLoaded: formState.bankAccounts.length,
-      alreadyRestored: hasRestoredBankAccount.current,
-    })
-
     if (
       !initialData &&
       lastUsedValues?.bankAccountId &&
@@ -417,15 +512,7 @@ export default function BankVoucher({
       const savedBank = formState.bankAccounts.find(
         (acc) => acc.id === lastUsedValues.bankAccountId
       )
-      console.log(
-        '🔍 Looking for bank:',
-        lastUsedValues.bankAccountId,
-        'Found:',
-        savedBank
-      )
-
       if (savedBank) {
-        console.log('✅ Restoring bank account:', savedBank.accountName)
         setFormState((prev) => ({
           ...prev,
           selectedBankAccount: {
@@ -438,74 +525,39 @@ export default function BankVoucher({
     }
   }, [formState.bankAccounts, lastUsedValues?.bankAccountId, initialData])
 
-  // NEW: Filter accounts based on selected company
+  // Filter accounts based on selected company
   useEffect(() => {
     const subscription = form.watch((value) => {
       const selectedCompanyId = value.journalEntry?.companyId
 
-      console.log('🔍 Company Selection Debug:')
-      console.log('Selected Company ID:', selectedCompanyId)
-      console.log('Company Chart Mappings:', companyChartOfAccount)
-      console.log('All Chart of Accounts:', formState.chartOfAccounts)
-      console.log(
-        'Filtered Chart of Accounts (non-group):',
-        formState.filteredChartOfAccounts
-      )
-
       if (!selectedCompanyId) {
-        console.log('⚠️ No company selected - setting empty array')
         setCompanyFilteredAccounts([])
         return
       }
-
       if (!companyChartOfAccount.length) {
-        console.log('⚠️ No company chart mappings - setting empty array')
         setCompanyFilteredAccounts([])
         return
       }
-
       if (!formState.chartOfAccounts.length) {
-        console.log('⚠️ No chart of accounts loaded - setting empty array')
         setCompanyFilteredAccounts([])
         return
       }
 
       const companyAccountIds = companyChartOfAccount
-        .filter((mapping) => {
-          console.log(
-            `Checking mapping: companyId ${mapping.companyId} === ${selectedCompanyId}?`,
-            mapping.companyId === selectedCompanyId
-          )
-          return mapping.companyId === selectedCompanyId
-        })
+        .filter((mapping) => mapping.companyId === selectedCompanyId)
         .map((mapping) => mapping.chartOfAccountId)
-
-      console.log('📋 Account IDs for selected company:', companyAccountIds)
 
       const filtered = formState.chartOfAccounts.filter((account) => {
         const isIncluded = companyAccountIds.includes(account.accountId)
         const isNotGroup = account.isGroup === false
-        if (isIncluded && isNotGroup) {
-          console.log(
-            `✓ Including account: ${account.name} (ID: ${account.accountId})`
-          )
-        }
         return isIncluded && isNotGroup
       })
-
-      console.log('✅ Filtered Accounts for Details:', filtered)
-      console.log('Total accounts found:', filtered.length)
 
       setCompanyFilteredAccounts(filtered)
     })
 
     return () => subscription.unsubscribe()
-  }, [
-    form,
-    companyChartOfAccount,
-    formState.chartOfAccounts,
-    formState.filteredChartOfAccounts,
-  ])
+  }, [form, companyChartOfAccount, formState.chartOfAccounts])
 
   // Trigger initial filter when data loads
   useEffect(() => {
@@ -515,7 +567,6 @@ export default function BankVoucher({
       companyChartOfAccount.length &&
       formState.chartOfAccounts.length
     ) {
-      console.log('🔄 Initial trigger for company:', selectedCompanyId)
       const companyAccountIds = companyChartOfAccount
         .filter((mapping) => mapping.companyId === selectedCompanyId)
         .map((mapping) => mapping.chartOfAccountId)
@@ -530,6 +581,7 @@ export default function BankVoucher({
     }
   }, [companyChartOfAccount, formState.chartOfAccounts, form])
 
+  // Edit mode: hydrate from initialData
   useEffect(() => {
     if (initialData) {
       const filteredDetails = (initialData.journalDetails || []).filter(
@@ -570,6 +622,9 @@ export default function BankVoucher({
     if (userData) setUser(userData)
   }, [userData])
 
+  // ───────────────────────────────────────────────────────────────────────────
+  // VOUCHER LIST
+  // ───────────────────────────────────────────────────────────────────────────
   const getCompanyIds = useCallback((data: any[]): number[] => {
     return data.map((company) => company.company.companyId)
   }, [])
@@ -595,7 +650,6 @@ export default function BankVoucher({
 
         localVoucherGrid = Array.isArray(response.data) ? response.data : []
 
-        // ✅ Admin হলে সব দেখাবে, অন্যরা শুধু নিজেরটা
         if (userData?.roleId !== 1) {
           localVoucherGrid = localVoucherGrid.filter(
             (item) => Number(item.createdBy) === Number(userData?.userId)
@@ -607,7 +661,7 @@ export default function BankVoucher({
       }
       setVoucherGrid(localVoucherGrid)
     },
-    [token, router, userData] // ✅ userData যোগ করুন
+    [token, router, userData]
   )
 
   useEffect(() => {
@@ -644,6 +698,9 @@ export default function BankVoucher({
     dataLoaded,
   ])
 
+  // ───────────────────────────────────────────────────────────────────────────
+  // SUBMIT
+  // ───────────────────────────────────────────────────────────────────────────
   const onSubmit = async (values: any, status: 'Draft' | 'Posted') => {
     const bankDetail =
       isEdit && initialData
@@ -699,11 +756,6 @@ export default function BankVoucher({
 
     if (isEdit) {
       finalValues = updatedValues
-
-      if (status === 'Draft') {
-        console.log('🟢 Edit Mode - Draft Submitted')
-        console.log('🚀 Final Values (ready to send):', finalValues)
-      }
     } else {
       finalValues = {
         ...updatedValues,
@@ -729,11 +781,6 @@ export default function BankVoucher({
           },
         ],
       }
-
-      console.log(
-        '🟢 [CREATE MODE] Final Values Sent to API:',
-        JSON.stringify(finalValues, null, 2)
-      )
     }
 
     try {
@@ -749,6 +796,9 @@ export default function BankVoucher({
             description: response.error?.message || 'Error editing Journal',
           })
         } else {
+          // Clear draft on success
+          localStorage.removeItem(DRAFT_KEY)
+
           setDataLoaded(false)
           const mycompanies = getCompanyIds(formState.companies)
           const mylocations = getLocationIds(formState.locations)
@@ -804,7 +854,8 @@ export default function BankVoucher({
             description: response.error?.message || 'Error creating Journal',
           })
         } else {
-          // Save successful values to localStorage
+          // Clear draft + save convenience defaults on success
+          localStorage.removeItem(DRAFT_KEY)
           saveLastUsedValues(values)
 
           setDataLoaded(false)
@@ -818,11 +869,8 @@ export default function BankVoucher({
           })
 
           if (onClose) onClose()
-          // Keep dialog open for quick multiple entries
-          // setIsDialogOpen(false)
 
-          // Only reset the fields that change between vouchers
-          // Keep: Company, Location, Type, Bank Account, Date
+          // Keep company/location/date/bank/type; clear the rest
           setTimeout(() => {
             const currentCompanyId = form.getValues('journalEntry.companyId')
             const currentLocationId = form.getValues('journalEntry.locationId')
@@ -830,15 +878,15 @@ export default function BankVoucher({
 
             form.reset({
               journalEntry: {
-                date: currentDate, // Keep same date
+                date: currentDate,
                 journalType: VoucherTypes.BankVoucher,
-                companyId: currentCompanyId, // Keep same company
-                locationId: currentLocationId, // Keep same location
+                companyId: currentCompanyId,
+                locationId: currentLocationId,
                 currencyId: 1,
                 exchangeRate: 1,
-                amountTotal: 0, // Clear amount
-                payTo: '', // Clear receiver
-                notes: '', // Clear notes
+                amountTotal: 0,
+                payTo: '',
+                notes: '',
                 createdBy: 0,
               },
               journalDetails: [
@@ -858,9 +906,6 @@ export default function BankVoucher({
                 },
               ],
             })
-
-            // Keep the bank account and type selected
-            // They are already in formState, no need to change
           }, 100)
         }
       }
@@ -893,57 +938,59 @@ export default function BankVoucher({
           <h1 className="text-2xl font-bold">Bank Vouchers</h1>
           <Button
             onClick={() => {
-              // Reset the ref so bank account can be restored again
               hasRestoredBankAccount.current = false
 
-              // Get latest last used values
-              const latestValues = getLastUsedValues()
+              // 1. Try to restore an in-progress draft first
+              const restored = restoreDraft()
 
-              // Reset form with last used values
-              form.reset({
-                journalEntry: {
-                  date: latestValues?.date || getLocalDateString(),
-                  journalType: VoucherTypes.BankVoucher,
-                  companyId: latestValues?.companyId || 0,
-                  locationId: latestValues?.locationId || 0,
-                  currencyId: 1,
-                  exchangeRate: 1,
-                  amountTotal: 0,
-                  payTo: '',
-                  notes: '',
-                  createdBy: 0,
-                },
-                journalDetails: [
-                  {
-                    accountId: 0,
-                    costCenterId: null,
-                    departmentId: null,
-                    employeeId: null,
-                    debit: 0,
-                    credit: 0,
-                    analyticTags: null,
-                    taxId: null,
-                    resPartnerId: null,
-                    bankaccountid: null,
+              if (!restored) {
+                // 2. Otherwise fall back to last-used defaults
+                const latestValues = getLastUsedValues()
+                form.reset({
+                  journalEntry: {
+                    date: latestValues?.date || getLocalDateString(),
+                    journalType: VoucherTypes.BankVoucher,
+                    companyId: latestValues?.companyId || 0,
+                    locationId: latestValues?.locationId || 0,
+                    currencyId: 1,
+                    exchangeRate: 1,
+                    amountTotal: 0,
+                    payTo: '',
                     notes: '',
                     createdBy: 0,
                   },
-                ],
-              })
+                  journalDetails: [
+                    {
+                      accountId: 0,
+                      costCenterId: null,
+                      departmentId: null,
+                      employeeId: null,
+                      debit: 0,
+                      credit: 0,
+                      analyticTags: null,
+                      taxId: null,
+                      resPartnerId: null,
+                      bankaccountid: null,
+                      notes: '',
+                      createdBy: 0,
+                    },
+                  ],
+                })
 
-              // Update formState with last used values
-              setFormState((prev) => ({
-                ...prev,
-                formType: latestValues?.formType || 'Credit',
-                selectedBankAccount: null, // Will be restored by useEffect
-              }))
+                setFormState((prev) => ({
+                  ...prev,
+                  formType: latestValues?.formType || 'Credit',
+                  selectedBankAccount: null,
+                }))
 
-              // Show banner if we have saved values
-              if (
-                latestValues &&
-                (latestValues.companyId || latestValues.bankAccountId)
-              ) {
-                setShowLastUsedBanner(true)
+                if (
+                  latestValues &&
+                  (latestValues.companyId || latestValues.bankAccountId)
+                ) {
+                  setShowLastUsedBanner(true)
+                }
+              } else {
+                setShowLastUsedBanner(false)
               }
 
               setIsDialogOpen(true)
@@ -1000,7 +1047,6 @@ export default function BankVoucher({
               </DialogDescription>
             </DialogHeader>
 
-            {/* Last Used Values Banner */}
             {showLastUsedBanner && (
               <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -1101,6 +1147,7 @@ export default function BankVoucher({
         <VoucherList
           vouchers={voucherGrid.map((v) => ({
             ...v,
+            voucherno: v.voucherno || '',
             notes: v.notes || '',
             companyname: v.companyname || '',
             location: v.location || '',
