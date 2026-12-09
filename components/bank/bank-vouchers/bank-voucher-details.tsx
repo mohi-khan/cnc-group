@@ -166,7 +166,6 @@ export default function BankVoucherDetails({
           [index]: response.data!.balance,
         }))
       }
-      console.log('balance: ', accountBalances[index])
     } catch (err) {
       console.error('[fetchClosingBalance] API call threw an error:', err)
     }
@@ -291,6 +290,28 @@ export default function BankVoucherDetails({
   const selectedCompanyId = form.watch('journalEntry.companyId')
   const isCompanySelected = !!selectedCompanyId
 
+  /**
+   * Resolve the display object for an account id.
+   * Tries the filtered (company-scoped) list first, then falls back to the
+   * full chart of accounts list. This ensures the account name is shown
+   * immediately after a prefill even before the async company filter has
+   * populated `filteredChartOfAccounts`.
+   */
+  const resolveAccountValue = (accountId: number | null | undefined) => {
+    if (!accountId) return null
+    const acc =
+      formState.filteredChartOfAccounts?.find(
+        (a) => a.accountId === accountId
+      ) || formState.chartOfAccounts?.find((a) => a.accountId === accountId)
+    if (!acc) {
+      return { id: accountId.toString(), name: '' }
+    }
+    return {
+      id: accountId.toString(),
+      name: acc.name || 'Unnamed Account',
+    }
+  }
+
   return (
     <div>
       {!selectedCompanyId && (
@@ -346,17 +367,7 @@ export default function BankVoucherDetails({
                                   id: account.accountId.toString(),
                                   name: account.name || 'Unnamed Account',
                                 }))}
-                              value={
-                                field.value
-                                  ? {
-                                      id: field.value.toString(),
-                                      name:
-                                        formState.filteredChartOfAccounts.find(
-                                          (a) => a.accountId === field.value
-                                        )?.name || '',
-                                    }
-                                  : null
-                              }
+                              value={resolveAccountValue(field.value)}
                               onChange={(value) => {
                                 const newAccountId = value
                                   ? Number.parseInt(value.id, 10)
@@ -704,9 +715,7 @@ export default function BankVoucherDetails({
                             value={field.value === 0 ? '' : field.value}
                             onChange={(e) => {
                               const value = e.target.value
-                              field.onChange(
-                                value === '' ? 0 : Number(value)
-                              )
+                              field.onChange(value === '' ? 0 : Number(value))
                               handleRowAmount(index, Number(value) || 0)
                               if (isEdit) {
                                 setTimeout(() => calculateTotalAmount(), 0)

@@ -1173,13 +1173,25 @@ export default function ChequeRequisitions() {
                       : '-'}
                   </TableCell>
                   <TableCell>
-                    {r.isApproved
-                      ? 'Approved'
-                      : r.isRejected
-                        ? 'Rejected'
-                        : r.isDraft
-                          ? 'Draft'
-                          : 'Posted'}
+                    <span
+                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                        r.isApproved
+                          ? 'bg-green-100 text-green-800'
+                          : r.isRejected
+                            ? 'bg-red-100 text-red-800'
+                            : r.isDraft
+                              ? 'bg-yellow-100 text-yellow-800'
+                              : 'bg-blue-100 text-blue-800'
+                      }`}
+                    >
+                      {r.isApproved
+                        ? 'Approved'
+                        : r.isRejected
+                          ? 'Rejected'
+                          : r.isDraft
+                            ? 'Draft'
+                            : 'Posted'}
+                    </span>
                   </TableCell>
                   <TableCell>
                     <div className="flex gap-2 items-center">
