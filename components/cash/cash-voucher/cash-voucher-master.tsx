@@ -10,7 +10,6 @@ import {
 } from '@/components/ui/form'
 import { HoverCard, HoverCardTrigger } from '@/components/ui/hover-card'
 import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/hooks/use-toast'
 import { CustomCombobox } from '@/utils/custom-combobox'
 import type {
@@ -337,22 +336,6 @@ export default function CashVoucherMaster({
           </FormItem>
         )}
       />
-
-      <div className="col-span-4">
-        <FormField
-          control={form.control}
-          name="journalEntry.notes"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Notes</FormLabel>
-              <FormControl>
-                <Textarea {...field} rows={3} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      </div>
     </div>
   )
 }

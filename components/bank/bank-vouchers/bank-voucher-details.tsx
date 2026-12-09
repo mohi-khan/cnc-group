@@ -704,7 +704,9 @@ export default function BankVoucherDetails({
                             value={field.value === 0 ? '' : field.value}
                             onChange={(e) => {
                               const value = e.target.value
-                              field.onChange(value === '' ? 0 : Number(value))
+                              field.onChange(
+                                value === '' ? 0 : Number(value)
+                              )
                               handleRowAmount(index, Number(value) || 0)
                               if (isEdit) {
                                 setTimeout(() => calculateTotalAmount(), 0)

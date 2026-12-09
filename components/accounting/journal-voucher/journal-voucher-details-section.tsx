@@ -6,10 +6,12 @@ import {
   FormControl,
   FormField,
   FormItem,
+  FormLabel,
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
-import { Trash2 } from 'lucide-react'
+import { Textarea } from '@/components/ui/textarea'
+import { Trash2, X } from 'lucide-react'
 import type {
   CostCenter,
   JournalEntryWithDetails,
@@ -82,7 +84,8 @@ export function JournalVoucherDetailsSection({
   // Closing balance state: keyed by row index
   const [accountBalances, setAccountBalances] = useState<Record<number, number>>({})
 
-  const newRowRef = useRef<HTMLButtonElement>(null)
+  // auto যোগ হওয়া row এর index (user ওই row তে amount না লেখা পর্যন্ত)
+  const autoRowRef = useRef<number | null>(null)
   const entries = form.watch('journalDetails')
 
   const selectedCompanyId = form.watch('journalEntry.companyId')
@@ -395,39 +398,10 @@ export function JournalVoucherDetailsSection({
     return Number((totalDebits - totalCredits).toFixed(2))
   }
 
-  const handleDebitChange = (index: number, value: string) => {
-    const updatedEntries = entries.map((e) => ({ ...e }))
-    const newDebit = value === '' ? 0 : Number(value)
-
-    updatedEntries[index].debit = newDebit
-    updatedEntries[index].credit = 0
-
-    updatedEntries.forEach((entry, i) => {
-      form.setValue(`journalDetails.${i}.debit`, entry.debit)
-      form.setValue(`journalDetails.${i}.credit`, entry.credit)
-    })
-    form.setValue('journalDetails', updatedEntries)
-  }
-
-  const handleCreditChange = (index: number, value: string) => {
-    const updatedEntries = entries.map((e) => ({ ...e }))
-    const newCredit = value === '' ? 0 : Number(value)
-
-    updatedEntries[index].credit = newCredit
-    updatedEntries[index].debit = 0
-
-    updatedEntries.forEach((entry, i) => {
-      form.setValue(`journalDetails.${i}.debit`, entry.debit)
-      form.setValue(`journalDetails.${i}.credit`, entry.credit)
-    })
-    form.setValue('journalDetails', updatedEntries)
-  }
-
-  const addEntry = () => {
-    const currentEntries = entries.map((e) => ({ ...e }))
+  const createEntry = (currentEntries: typeof entries) => {
     const remaining = getRemainingBalance(currentEntries)
 
-    const newEntry = {
+    return {
       accountId: 0,
       costCenterId: null,
       departmentId: null,
@@ -439,13 +413,58 @@ export function JournalVoucherDetailsSection({
       taxId: null,
       resPartnerId: null,
     }
+  }
 
-    const newEntries = [...currentEntries, newEntry]
-    form.setValue('journalDetails', newEntries)
+  // ─── Amount লিখলে নিচে auto নতুন row ─────────────────────────────────────────
+  const handleAmountChange = (
+    index: number,
+    side: 'debit' | 'credit',
+    value: string
+  ) => {
+    const updatedEntries = entries.map((e) => ({ ...e }))
+    const amount = value === '' ? 0 : Number(value)
 
-    const newIndex = newEntries.length - 1
-    form.setValue(`journalDetails.${newIndex}.debit`, newEntry.debit)
-    form.setValue(`journalDetails.${newIndex}.credit`, newEntry.credit)
+    updatedEntries[index].debit = side === 'debit' ? amount : 0
+    updatedEntries[index].credit = side === 'credit' ? amount : 0
+
+    // user নিজে এই row তে লিখলে এটা আর auto row না
+    if (autoRowRef.current === index) autoRowRef.current = null
+
+    if (!isEdit) {
+      const lastIndex = updatedEntries.length - 1
+
+      if (index === lastIndex && amount > 0) {
+        // শেষ row তে amount → নতুন row (বাকি balance সহ)
+        updatedEntries.push(createEntry(updatedEntries))
+        autoRowRef.current = lastIndex + 1
+      } else if (index === lastIndex - 1 && autoRowRef.current === lastIndex) {
+        // টাইপ চলতে থাকলে নিচের auto row এর balance ও update হবে
+        const { debit, credit } = createEntry(updatedEntries.slice(0, lastIndex))
+        updatedEntries[lastIndex].debit = debit
+        updatedEntries[lastIndex].credit = credit
+      }
+    }
+
+    updatedEntries.forEach((entry, i) => {
+      form.setValue(`journalDetails.${i}.debit`, entry.debit)
+      form.setValue(`journalDetails.${i}.credit`, entry.credit)
+    })
+    form.setValue('journalDetails', updatedEntries)
+  }
+
+  // ─── Row remove (balance ও সঠিক row তে সরবে) ─────────────────────────────────
+  const removeRow = (index: number) => {
+    autoRowRef.current = null
+    onRemoveEntry(index)
+    setAccountBalances((prev) => {
+      const updated: Record<number, number> = {}
+      Object.entries(prev).forEach(([key, balance]) => {
+        const i = Number(key)
+        if (i < index) updated[i] = balance
+        if (i > index) updated[i - 1] = balance
+      })
+      return updated
+    })
   }
 
   const calculateTotals = () => {
@@ -488,7 +507,8 @@ export function JournalVoucherDetailsSection({
             (account) => account.accountId === selectedAccountId
           )
           const isPartnerFieldEnabled = selectedAccount?.withholdingTax === true
-          const hasBalance = accountBalances[index] !== undefined
+          const hasBalance =
+            !!selectedAccountId && accountBalances[index] !== undefined
 
           return (
             <div
@@ -772,7 +792,9 @@ export function JournalVoucherDetailsSection({
                         type="number"
                         {...field}
                         value={field.value === 0 ? '' : field.value}
-                        onChange={(e) => handleDebitChange(index, e.target.value)}
+                        onChange={(e) =>
+                          handleAmountChange(index, 'debit', e.target.value)
+                        }
                         onWheel={(e) => (e.target as HTMLInputElement).blur()}
                         onKeyDown={(e) => {
                           if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
@@ -797,7 +819,9 @@ export function JournalVoucherDetailsSection({
                         type="number"
                         {...field}
                         value={field.value === 0 ? '' : field.value}
-                        onChange={(e) => handleCreditChange(index, e.target.value)}
+                        onChange={(e) =>
+                          handleAmountChange(index, 'credit', e.target.value)
+                        }
                         onWheel={(e) => (e.target as HTMLInputElement).blur()}
                         onKeyDown={(e) => {
                           if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
@@ -825,35 +849,70 @@ export function JournalVoucherDetailsSection({
                 )}
               />
 
-              <div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  onClick={() => onRemoveEntry(index)}
-                  disabled={entries.length <= 2}
-                >
-                  <Trash2 className="w-10 h-10" />
-                </Button>
+              {/* create: ২য় row থেকে cross button, edit: আগের মতো */}
+              <div className="w-10">
+                {isEdit ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    onClick={() => removeRow(index)}
+                    disabled={entries.length <= 2}
+                  >
+                    <Trash2 className="w-10 h-10" />
+                  </Button>
+                ) : (
+                  index > 0 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="text-red-500"
+                      aria-label="Remove row"
+                      onClick={() => removeRow(index)}
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  )
+                )}
               </div>
             </div>
           )
         })}
       </div>
-      {!isEdit && (
-        <Button type="button" variant="outline" onClick={addEntry}>
-          Add Another
-        </Button>
-      )}
       <div className="flex justify-between items-center pt-4">
         <div>
           <p>Total Debit: {totals.debit.toFixed(2)}</p>
           <p>Total Credit: {totals.credit.toFixed(2)}</p>
         </div>
       </div>
+
+      {/* Master notes — Save button গুলোর উপরে */}
+      <div className="mt-4">
+        <FormField
+          control={form.control}
+          name="journalEntry.notes"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Notes</FormLabel>
+              <FormControl>
+                <Textarea
+                  placeholder="Write notes here"
+                  {...field}
+                  value={field.value ?? ''}
+                  rows={3}
+                />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      </div>
     </div>
   )
 }
+
+
 
 
 // 'use client'
@@ -896,6 +955,14 @@ export function JournalVoucherDetailsSection({
 // import { getAccountClosingBalance, getCompanyWiseChartOfAccounts } from '@/api/chart-of-accounts-api'
 // import { formatIndianNumber } from '@/utils/Formatindiannumber'
 
+// // ─── Helper: response.error টা আসলেই error কিনা check করো ──────────────────────
+// // কখনো কখনো API {} empty object return করে, যেটা truthy কিন্তু আসলে error না
+// const isRealError = (error: unknown): boolean => {
+//   if (!error) return false
+//   if (typeof error === 'object' && Object.keys(error).length === 0) return false
+//   return true
+// }
+
 // interface JournalVoucherDetailsSectionProps {
 //   form: UseFormReturn<JournalEntryWithDetails>
 //   onAddEntry: () => void
@@ -923,15 +990,11 @@ export function JournalVoucherDetailsSection({
 //   const { watch } = form
 
 //   const [costCenters, setCostCenters] = React.useState<CostCenter[]>([])
-//   const [chartOfAccounts, setChartOfAccounts] = React.useState<AccountsHead[]>(
-//     []
-//   )
+//   const [chartOfAccounts, setChartOfAccounts] = React.useState<AccountsHead[]>([])
 //   const [departments, setDepartments] = React.useState<GetDepartment[]>([])
 //   const [partners, setPartners] = React.useState<ResPartner[]>([])
 //   const [companyChartOfAccount, setCompanyChartOfAccount] = useState<any[]>([])
-//   const [companyFilteredAccounts, setCompanyFilteredAccounts] = useState<any[]>(
-//     []
-//   )
+//   const [companyFilteredAccounts, setCompanyFilteredAccounts] = useState<any[]>([])
 
 //   // Closing balance state: keyed by row index
 //   const [accountBalances, setAccountBalances] = useState<Record<number, number>>({})
@@ -946,7 +1009,6 @@ export function JournalVoucherDetailsSection({
 //     try {
 //       const response = await getResPartnersBySearch(query, token)
 //       if (response.error || !response.data) {
-//         console.error('Error fetching partners:', response.error)
 //         return []
 //       }
 //       return response.data.map((partner) => ({
@@ -954,7 +1016,6 @@ export function JournalVoucherDetailsSection({
 //         name: partner.name || 'Unnamed Partner',
 //       }))
 //     } catch (error) {
-//       console.error('Error fetching partners:', error)
 //       return []
 //     }
 //   }
@@ -983,79 +1044,119 @@ export function JournalVoucherDetailsSection({
 //     loadPartner()
 //   }, [watchedPartnerId, partners, token])
 
+//   // ─── fetchChartOfAccounts: isRealError দিয়ে {} empty object আলাদা করো ─────────
 //   const fetchChartOfAccounts = useCallback(async () => {
-//     const response = await getAllChartOfAccounts(token)
-//     if (response.error || !response.data) {
-//       console.error('Error getting Chart Of accounts:', response.error)
-//       toast({
-//         title: 'Error',
-//         description:
-//           response.error?.message || 'Failed to get Chart Of accounts',
-//       })
-//     } else {
+//     if (!token) return
+//     try {
+//       const response = await getAllChartOfAccounts(token)
+
+//       // ✅ Fix: response.error যদি {} empty object হয় সেটা real error না
+//       if (isRealError(response.error) || !response.data) {
+//         if (isRealError(response.error)) {
+//           console.error('Error getting Chart Of accounts:', response.error)
+//           toast({
+//             title: 'Error',
+//             description:
+//               (response.error as any)?.message || 'Failed to get Chart Of accounts',
+//           })
+//         }
+//         return
+//       }
+
 //       const filteredCoa = response.data?.filter((account) => {
 //         return account.isGroup === false
 //       })
 //       setChartOfAccounts(filteredCoa)
+//     } catch (err) {
+//       console.error('Unexpected error fetching chart of accounts:', err)
+//       toast({
+//         title: 'Error',
+//         description: 'Failed to get Chart Of accounts',
+//       })
 //     }
 //   }, [token])
 
+//   // ─── fetchCostCenters: same fix ───────────────────────────────────────────────
 //   const fetchCostCenters = useCallback(async () => {
-//     const data = await getAllCostCenters(token)
-//     if (data.error || !data.data) {
-//       console.error('Error getting cost centers:', data.error)
-//       toast({
-//         title: 'Error',
-//         description: data.error?.message || 'Failed to get cost centers',
-//       })
-//     } else {
-//       setCostCenters(data.data)
-//     }
-//   }, [token])
-
-//   const fetchDepartments = useCallback(async () => {
-//     const response = await getAllDepartments(token)
-//     if (response.error || !response.data) {
-//       console.error('Error getting departments:', response.error)
-//       toast({
-//         title: 'Error',
-//         description: response.error?.message || 'Failed to get departments',
-//       })
-//     } else {
-//       setDepartments(response.data)
-//     }
-//   }, [token])
-
-//   const fetchgetResPartner = useCallback(async () => {
-//     const search = ''
-
 //     if (!token) return
 //     try {
-//       const response = await getResPartnersBySearch(search, token)
+//       const data = await getAllCostCenters(token)
+
+//       if (isRealError(data.error) || !data.data) {
+//         if (isRealError(data.error)) {
+//           console.error('Error getting cost centers:', data.error)
+//           toast({
+//             title: 'Error',
+//             description: (data.error as any)?.message || 'Failed to get cost centers',
+//           })
+//         }
+//         return
+//       }
+
+//       setCostCenters(data.data)
+//     } catch (err) {
+//       console.error('Unexpected error fetching cost centers:', err)
+//       toast({
+//         title: 'Error',
+//         description: 'Failed to get cost centers',
+//       })
+//     }
+//   }, [token])
+
+//   // ─── fetchDepartments: same fix ───────────────────────────────────────────────
+//   const fetchDepartments = useCallback(async () => {
+//     if (!token) return
+//     try {
+//       const response = await getAllDepartments(token)
+
+//       if (isRealError(response.error) || !response.data) {
+//         if (isRealError(response.error)) {
+//           console.error('Error getting departments:', response.error)
+//           toast({
+//             title: 'Error',
+//             description: (response.error as any)?.message || 'Failed to get departments',
+//           })
+//         }
+//         return
+//       }
+
+//       setDepartments(response.data)
+//     } catch (err) {
+//       console.error('Unexpected error fetching departments:', err)
+//       toast({
+//         title: 'Error',
+//         description: 'Failed to get departments',
+//       })
+//     }
+//   }, [token])
+
+//   // ─── fetchgetResPartner: same fix ────────────────────────────────────────────
+//   const fetchgetResPartner = useCallback(async () => {
+//     if (!token) return
+//     try {
+//       const response = await getResPartnersBySearch('', token)
 //       if (response?.error?.status === 401) {
 //         router.push('/unauthorized-access')
 //         return
-//       } else if (response.error || !response.data) {
-//         console.error('Error getting partners:', response.error)
-//         toast({
-//           title: 'Error',
-//           description: response.error?.message || 'Failed to load partners',
-//         })
+//       } else if (isRealError(response.error) || !response.data) {
+//         if (isRealError(response.error)) {
+//           console.error('Error getting partners:', response.error)
+//           toast({
+//             title: 'Error',
+//             description: (response.error as any)?.message || 'Failed to load partners',
+//           })
+//         }
 //         setPartners([])
 //         return
-//       } else {
-//         setPartners(response.data)
 //       }
+//       setPartners(response.data)
 //     } catch (error) {
 //       console.error('Error getting partners:', error)
-//       toast({
-//         title: 'Error',
-//         description: 'Failed to load partners',
-//       })
 //       setPartners([])
 //     }
-//   }, [token, router, setPartners])
+//   }, [token, router])
 
+//   // ─── fetchgetCompanyChartOfAccounts: same fix ─────────────────────────────────
 //   const fetchgetCompanyChartOfAccounts = useCallback(async () => {
 //     if (!token) return
 //     try {
@@ -1063,28 +1164,22 @@ export function JournalVoucherDetailsSection({
 //       if (response?.error?.status === 401) {
 //         router.push('/unauthorized-access')
 //         return
-//       } else if (response.error || !response.data) {
-//         console.error(
-//           'Error getting company chart of accounts:',
-//           response.error
-//         )
-//         toast({
-//           title: 'Error',
-//           description:
-//             response.error?.message ||
-//             'Failed to load company chart of accounts',
-//         })
+//       } else if (isRealError(response.error) || !response.data) {
+//         if (isRealError(response.error)) {
+//           console.error('Error getting company chart of accounts:', response.error)
+//           toast({
+//             title: 'Error',
+//             description:
+//               (response.error as any)?.message ||
+//               'Failed to load company chart of accounts',
+//           })
+//         }
 //         setCompanyChartOfAccount([])
 //         return
-//       } else {
-//         setCompanyChartOfAccount(response.data)
 //       }
+//       setCompanyChartOfAccount(response.data)
 //     } catch (error) {
 //       console.error('Error getting company chart of accounts:', error)
-//       toast({
-//         title: 'Error',
-//         description: 'Failed to load company chart of accounts',
-//       })
 //       setCompanyChartOfAccount([])
 //     }
 //   }, [token, router])
@@ -1185,7 +1280,7 @@ export function JournalVoucherDetailsSection({
 //     }
 //   }, [entries.length, form, userData])
 
-//   // Fetch and store the closing balance for a given account + row index
+//   // ─── fetchClosingBalance: same fix ───────────────────────────────────────────
 //   const fetchClosingBalance = async (accountId: number, index: number) => {
 //     if (!accountId || !selectedCompanyId) return
 //     try {
@@ -1205,13 +1300,6 @@ export function JournalVoucherDetailsSection({
 //     }
 //   }
 
-//   /**
-//    * Core formula:
-//    *   remaining = totalDebits - totalCredits (across ALL rows)
-//    *
-//    * This "remaining" is what the NEXT new row's credit should be pre-filled with.
-//    * It is also recalculated after every debit/credit change.
-//    */
 //   const getRemainingBalance = (currentEntries: typeof entries) => {
 //     const totalDebits = currentEntries.reduce(
 //       (sum, e) => sum + (e.debit || 0),
@@ -1228,11 +1316,9 @@ export function JournalVoucherDetailsSection({
 //     const updatedEntries = entries.map((e) => ({ ...e }))
 //     const newDebit = value === '' ? 0 : Number(value)
 
-//     // Set this row's debit; clear its credit (a row is either debit OR credit)
 //     updatedEntries[index].debit = newDebit
 //     updatedEntries[index].credit = 0
 
-//     // Commit all values back to the form
 //     updatedEntries.forEach((entry, i) => {
 //       form.setValue(`journalDetails.${i}.debit`, entry.debit)
 //       form.setValue(`journalDetails.${i}.credit`, entry.credit)
@@ -1244,11 +1330,9 @@ export function JournalVoucherDetailsSection({
 //     const updatedEntries = entries.map((e) => ({ ...e }))
 //     const newCredit = value === '' ? 0 : Number(value)
 
-//     // Set this row's credit; clear its debit
 //     updatedEntries[index].credit = newCredit
 //     updatedEntries[index].debit = 0
 
-//     // Commit all values back to the form
 //     updatedEntries.forEach((entry, i) => {
 //       form.setValue(`journalDetails.${i}.debit`, entry.debit)
 //       form.setValue(`journalDetails.${i}.credit`, entry.credit)
@@ -1258,10 +1342,6 @@ export function JournalVoucherDetailsSection({
 
 //   const addEntry = () => {
 //     const currentEntries = entries.map((e) => ({ ...e }))
-
-//     // remaining = totalDebits - totalCredits
-//     // positive → debits exceed credits → new row should be credit
-//     // negative → credits exceed debits → new row should be debit
 //     const remaining = getRemainingBalance(currentEntries)
 
 //     const newEntry = {
@@ -1280,7 +1360,6 @@ export function JournalVoucherDetailsSection({
 //     const newEntries = [...currentEntries, newEntry]
 //     form.setValue('journalDetails', newEntries)
 
-//     // Also set the individual fields so RHF picks them up immediately
 //     const newIndex = newEntries.length - 1
 //     form.setValue(`journalDetails.${newIndex}.debit`, newEntry.debit)
 //     form.setValue(`journalDetails.${newIndex}.credit`, newEntry.credit)
@@ -1326,8 +1405,6 @@ export function JournalVoucherDetailsSection({
 //             (account) => account.accountId === selectedAccountId
 //           )
 //           const isPartnerFieldEnabled = selectedAccount?.withholdingTax === true
-
-//           // Derived flag for whether a closing balance exists for this row
 //           const hasBalance = accountBalances[index] !== undefined
 
 //           return (
@@ -1377,7 +1454,6 @@ export function JournalVoucherDetailsSection({
 //                               )
 //                             }
 //                           } else {
-//                             // Clear balance when account is deselected
 //                             setAccountBalances((prev) => {
 //                               const updated = { ...prev }
 //                               delete updated[index]
@@ -1402,7 +1478,6 @@ export function JournalVoucherDetailsSection({
 //                         }
 //                       />
 
-//                       {/* Balance row — always reserves space */}
 //                       <div className="min-h-[18px] px-1 mt-0.5">
 //                         {hasBalance && (
 //                           <p className="flex items-center gap-1">
@@ -1440,8 +1515,7 @@ export function JournalVoucherDetailsSection({
 //                           .filter((center) => center.isActive)
 //                           .map((center) => ({
 //                             id: center.costCenterId.toString(),
-//                             name:
-//                               center.costCenterName || 'Unnamed Cost Center',
+//                             name: center.costCenterName || 'Unnamed Cost Center',
 //                           }))}
 //                         value={
 //                           field.value
@@ -1481,8 +1555,7 @@ export function JournalVoucherDetailsSection({
 //                           )
 //                           .map((department) => ({
 //                             id: department.departmentID.toString(),
-//                             name:
-//                               department.departmentName || 'Unnamed Department',
+//                             name: department.departmentName || 'Unnamed Department',
 //                           }))}
 //                         value={
 //                           field.value
@@ -1590,10 +1663,7 @@ export function JournalVoucherDetailsSection({
 //                               typeof id === 'string' && /^\d+$/.test(id)
 //                                 ? parseInt(id, 10)
 //                                 : (id as number)
-//                             const partner = await getPartnerById(
-//                               numericId,
-//                               token
-//                             )
+//                             const partner = await getPartnerById(numericId, token)
 //                             return partner?.data
 //                               ? {
 //                                   id: partner.data.id.toString(),
@@ -1601,7 +1671,6 @@ export function JournalVoucherDetailsSection({
 //                                 }
 //                               : null
 //                           }}
-                          
 //                         />
 //                       </div>
 //                     </FormControl>
@@ -1620,20 +1689,13 @@ export function JournalVoucherDetailsSection({
 //                         type="number"
 //                         {...field}
 //                         value={field.value === 0 ? '' : field.value}
-//                         onChange={(e) =>
-//                           handleDebitChange(index, e.target.value)
-//                         }
-//                         onWheel={(e) =>
-//                           (e.target as HTMLInputElement).blur()
-//                         }
+//                         onChange={(e) => handleDebitChange(index, e.target.value)}
+//                         onWheel={(e) => (e.target as HTMLInputElement).blur()}
 //                         onKeyDown={(e) => {
-//                                 if (
-//                                   e.key === 'ArrowUp' ||
-//                                   e.key === 'ArrowDown'
-//                                 ) {
-//                                   e.preventDefault()
-//                                 }
-//                               }}
+//                           if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+//                             e.preventDefault()
+//                           }
+//                         }}
 //                         className="[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
 //                       />
 //                     </FormControl>
@@ -1652,20 +1714,13 @@ export function JournalVoucherDetailsSection({
 //                         type="number"
 //                         {...field}
 //                         value={field.value === 0 ? '' : field.value}
-//                         onChange={(e) =>
-//                           handleCreditChange(index, e.target.value)
-//                         }
-//                         onWheel={(e) =>
-//                           (e.target as HTMLInputElement).blur()
-//                         }
+//                         onChange={(e) => handleCreditChange(index, e.target.value)}
+//                         onWheel={(e) => (e.target as HTMLInputElement).blur()}
 //                         onKeyDown={(e) => {
-//                                 if (
-//                                   e.key === 'ArrowUp' ||
-//                                   e.key === 'ArrowDown'
-//                                 ) {
-//                                   e.preventDefault()
-//                                 }
-//                               }}
+//                           if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+//                             e.preventDefault()
+//                           }
+//                         }}
 //                         className="[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
 //                       />
 //                     </FormControl>
@@ -1716,3 +1771,5 @@ export function JournalVoucherDetailsSection({
 //     </div>
 //   )
 // }
+
+
