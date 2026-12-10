@@ -2397,7 +2397,7 @@ export const chequeRequisitionSchema = z.object({
   accountHeadId: z.number().int().positive(),
   companyId: z.number().int().positive(),
   vendorId: z.number().int().positive(),
-  billingMonth: z.string().max(20),
+  billingMonth: z.string().max(20).nullable(),
   billNumber: z.string().max(50),
   billDate: z.coerce.date(),
   amount: z.string(),

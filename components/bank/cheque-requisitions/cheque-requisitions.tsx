@@ -105,11 +105,14 @@ const chequeRequisitionFormSchema = z.object({
   accountHeadId: z.number().int().positive(),
   companyId: z.number().int().positive(),
   vendorId: z.number().int().positive(),
-  billingMonth: z.string().min(1).max(20),
+  billingMonth: z.string().max(20).nullable(),
   billNumber: z.string().min(1).max(50),
   billDate: z.coerce.date(),
   amount: z.string().min(1),
-  maturityDate: z.coerce.date().optional(),
+  maturityDate: z.preprocess(
+    (v) => (v === '' || v == null ? null : v),
+    z.coerce.date().nullable()
+  ).optional(),
   requisionFrom: z.number().int().positive(),
   rechequeedBy: z.number().int().positive().optional(),
   remarks: z.string().max(255).optional(),
@@ -352,7 +355,7 @@ export default function ChequeRequisitions() {
         accountHeadId: editingRequisition.accountHeadId,
         companyId: editingRequisition.companyId,
         vendorId: editingRequisition.vendorId,
-        billingMonth: editingRequisition.billingMonth,
+        billingMonth: editingRequisition.billingMonth ?? '',
         billNumber: editingRequisition.billNumber,
         billDate: new Date(editingRequisition.billDate),
         amount: String(editingRequisition.amount),
@@ -915,7 +918,7 @@ export default function ChequeRequisitions() {
                             <FormItem>
                               <FormLabel>
                                 Billing Month{' '}
-                                <span className="text-red-500">*</span>
+                               
                               </FormLabel>
                               <FormControl>
                                 <Input
