@@ -82,7 +82,7 @@ import {
   approveChequeRequisition,
   rejectChequeRequisition,
   deleteChequeRequisition,
-  markAsPostChequeRequisition, // <-- Added the new API
+  markAsPostChequeRequisition,
 } from '@/api/cheque-requisitions-api'
 import { useToast } from '@/hooks/use-toast'
 import { type GetChequeRequisitionType, type AccountsHead } from '@/utils/type'
@@ -98,6 +98,7 @@ import { useRouter } from 'next/navigation'
 import { CustomCombobox } from '@/utils/custom-combobox'
 import type { CompanyData } from '@/api/create-user-api'
 import { formatIndianNumber } from '@/utils/Formatindiannumber'
+import BankEntryButton from '@/components/bank/bank-vouchers/bank-entry-button'
 
 // ─── Local form schema ────────────────────────────────────────────────────────
 
@@ -207,7 +208,9 @@ export default function ChequeRequisitions() {
 
   // ─── Fetchers ───────────────────────────────────────────────────────────────
 
-  const fetchRequisitions = React.useCallback(async () => {
+  const fetchRequisitions = React.useCallback(async (): Promise<
+    GetChequeRequisitionType[] | undefined
+  > => {
     if (!token) return
     const fetched = await getAllChequeRequisitions(token)
     if (fetched?.error?.status === 401) {
@@ -222,6 +225,7 @@ export default function ChequeRequisitions() {
       })
     } else {
       setRequisitions(fetched.data)
+      return fetched.data
     }
   }, [toast, router, token])
 
@@ -472,22 +476,36 @@ export default function ChequeRequisitions() {
   }
 
   async function handleDelete(id: number) {
-    const response = await deleteChequeRequisition(id, token)
-    if (response.error) {
+    let errorMessage = ''
+    try {
+      const response = await deleteChequeRequisition(id, token)
+      if (response.error) {
+        errorMessage = response.error?.message || 'Failed to delete'
+      }
+    } catch (error: any) {
+      errorMessage = error?.message || 'Failed to delete'
+    }
+
+    // delete হলেও response পড়তে error আসতে পারে,
+    // তাই নতুন list এনে দেখি row সত্যিই গেছে কিনা
+    const list = await fetchRequisitions()
+    const deleted = list
+      ? !list.some((r) => r.chequerequisitionId === id)
+      : !errorMessage
+
+    if (deleted) {
+      toast({ title: 'Success', description: 'Requisition deleted' })
+    } else {
       toast({
         title: 'Error',
-        description: response.error?.message || 'Failed to delete',
+        description: errorMessage || 'Failed to delete',
       })
-    } else {
-      toast({ title: 'Success', description: 'Requisition deleted' })
-      fetchRequisitions()
     }
   }
 
   async function handleApprove(requisition: GetChequeRequisitionType) {
     if (!userId) return
 
-    // 1. Approve the requisition
     const response = await approveChequeRequisition(
       requisition.chequerequisitionId,
       { rechequeedBy: userId },
@@ -501,24 +519,7 @@ export default function ChequeRequisitions() {
       })
     } else {
       toast({ title: 'Success', description: 'Cheque requisition approved' })
-
-      // 2. Prepare the prefill data
-      const prefillData = {
-        companyId: requisition.companyId,
-        accountHeadId: requisition.accountHeadId, // Expense/Debit Account
-        vendorId: requisition.vendorId,
-        vendorName: requisition.vendorName || '',
-        amount: Number(requisition.amount),
-        notes: `Approved from Cheque Requisition #${requisition.chequerequisitionId}`,
-        date: new Date().toISOString().split('T')[0],
-      }
-
-      // 3. Encode and redirect
-      const query = new URLSearchParams({
-        prefill: JSON.stringify(prefillData),
-      }).toString()
-
-      router.push(`/bank/bank-vouchers?${query}`)
+      fetchRequisitions()
     }
   }
 
@@ -910,16 +911,13 @@ export default function ChequeRequisitions() {
                           )}
                         />
 
-                        {/* Billing Month (Required) */}
+                        {/* Billing Month */}
                         <FormField
                           control={form.control}
                           name="billingMonth"
                           render={({ field }: any) => (
                             <FormItem>
-                              <FormLabel>
-                                Billing Month{' '}
-                               
-                              </FormLabel>
+                              <FormLabel>Billing Month </FormLabel>
                               <FormControl>
                                 <Input
                                   type="month"
@@ -1357,7 +1355,10 @@ export default function ChequeRequisitions() {
                         <TooltipContent>Reject</TooltipContent>
                       </Tooltip>
 
-                      {/* Delete Button - disabled if approved or rejected */}
+                      {/* Bank Entry - approved only */}
+                      {r.isApproved && <BankEntryButton requisition={r} onDone={fetchRequisitions} />}
+
+                      {/* Delete Button - শুধু draft অবস্থায় active */}
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <span>
@@ -1366,9 +1367,9 @@ export default function ChequeRequisitions() {
                                 <Button
                                   variant="destructive"
                                   size="sm"
-                                  disabled={r.isApproved || r.isRejected}
+                                  disabled={!r.isDraft || r.isApproved || r.isRejected}
                                   className={`bg-red-600 hover:bg-red-700 ${
-                                    r.isApproved || r.isRejected
+                                    !r.isDraft || r.isApproved || r.isRejected
                                       ? 'opacity-50 cursor-not-allowed bg-red-400 hover:bg-red-400'
                                       : ''
                                   }`}
@@ -1473,3 +1474,6 @@ export default function ChequeRequisitions() {
     </TooltipProvider>
   )
 }
+
+
+
