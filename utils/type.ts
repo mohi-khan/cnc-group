@@ -2424,4 +2424,5 @@ export type GetChequeRequisitionType = z.infer<
   companyName: string
   chequeRequisitionNo: string
   chequeRequisitionDate: string
+   hasBankEntry?: boolean
 }
