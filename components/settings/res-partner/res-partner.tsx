@@ -269,7 +269,7 @@ export default function ResPartners() {
     }
 
     const searchLower = searchTerm.toLowerCase().trim()
-    
+
     return partners.filter((partner) => {
       return (
         (partner.name?.toLowerCase() || '').includes(searchLower) ||
@@ -332,7 +332,7 @@ export default function ResPartners() {
     const startIndex = (currentPage - 1) * itemsPerPage
     return sortedPartners.slice(startIndex, startIndex + itemsPerPage)
   }, [sortedPartners, currentPage, itemsPerPage])
-  
+
   const totalPages = Math.ceil(sortedPartners.length / itemsPerPage)
 
   // Clear search
@@ -420,8 +420,8 @@ export default function ResPartners() {
                           <FormItem>
                             <FormLabel>Contact Person Name</FormLabel>
                             <FormControl>
-                              <Input 
-                                placeholder="Enter name" 
+                              <Input
+                                placeholder="Enter name"
                                 value={field.value || ''}
                                 onChange={field.onChange}
                                 onBlur={field.onBlur}
@@ -448,7 +448,9 @@ export default function ResPartners() {
                                 id: field.value || '',
                                 name: field.value || '',
                               }}
-                              onChange={(value) => field.onChange(value?.id || '')}
+                              onChange={(value) =>
+                                field.onChange(value?.id || '')
+                              }
                               placeholder="Select type"
                             />
                             <FormMessage />
@@ -463,8 +465,8 @@ export default function ResPartners() {
                           <FormItem>
                             <FormLabel>Email</FormLabel>
                             <FormControl>
-                              <Input 
-                                placeholder="Enter email" 
+                              <Input
+                                placeholder="Enter email"
                                 value={field.value || ''}
                                 onChange={field.onChange}
                                 onBlur={field.onBlur}
@@ -583,8 +585,8 @@ export default function ResPartners() {
                           <FormItem>
                             <FormLabel>City</FormLabel>
                             <FormControl>
-                              <Input 
-                                placeholder="Enter city" 
+                              <Input
+                                placeholder="Enter city"
                                 value={field.value || ''}
                                 onChange={field.onChange}
                                 onBlur={field.onBlur}
@@ -603,8 +605,8 @@ export default function ResPartners() {
                           <FormItem>
                             <FormLabel>ZIP</FormLabel>
                             <FormControl>
-                              <Input 
-                                placeholder="Enter ZIP code" 
+                              <Input
+                                placeholder="Enter ZIP code"
                                 value={field.value || ''}
                                 onChange={field.onChange}
                                 onBlur={field.onBlur}
@@ -732,8 +734,8 @@ export default function ResPartners() {
           <TableHeader className="shadow-md bg-slate-200">
             <TableRow>
               {[
-                'Name',
                 'Company',
+                'Name',
                 'Email',
                 'Phone',
                 'Type',
@@ -761,11 +763,12 @@ export default function ResPartners() {
           </TableHeader>
 
           <TableBody>
-            {Array.isArray(paginatedPartners) && paginatedPartners.length > 0 ? (
+            {Array.isArray(paginatedPartners) &&
+            paginatedPartners.length > 0 ? (
               paginatedPartners.map((partner) => (
                 <TableRow key={partner.id}>
-                  <TableCell>{partner.name}</TableCell>
                   <TableCell>{partner.companyName || ''}</TableCell>
+                  <TableCell>{partner.name}</TableCell>
                   <TableCell>{partner.email}</TableCell>
                   <TableCell>{partner.phone}</TableCell>
                   <TableCell>{partner.type}</TableCell>
@@ -785,8 +788,13 @@ export default function ResPartners() {
               ))
             ) : (
               <TableRow>
-                <TableCell colSpan={8} className="text-center py-10 text-muted-foreground">
-                  {searchTerm ? 'No partners found matching your search.' : 'No partners available.'}
+                <TableCell
+                  colSpan={8}
+                  className="text-center py-10 text-muted-foreground"
+                >
+                  {searchTerm
+                    ? 'No partners found matching your search.'
+                    : 'No partners available.'}
                 </TableCell>
               </TableRow>
             )}
@@ -803,7 +811,9 @@ export default function ResPartners() {
                       setCurrentPage((prev) => Math.max(prev - 1, 1))
                     }
                     className={
-                      currentPage === 1 ? 'pointer-events-none opacity-50' : 'cursor-pointer'
+                      currentPage === 1
+                        ? 'pointer-events-none opacity-50'
+                        : 'cursor-pointer'
                     }
                   />
                 </PaginationItem>
